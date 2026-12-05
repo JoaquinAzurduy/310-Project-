@@ -61,3 +61,11 @@ recipes = make_synthetic(1_000_000)
 ```bash
 python synthetic.py 1000000   # generate and compare with the real data
 ```
+
+## Experiment: brute force vs inverted index (#28)
+
+```bash
+python experiment_brute_vs_index.py   # about 2 minutes; --quick for a short run
+```
+
+Writes `benchmarks/results/brute_vs_index.csv` (real data, 1K → 200K), `brute_vs_index_synthetic.csv` (fake data, 1K → 1M) and `brute_vs_index_summary.md`. What the numbers mean: [docs/pseudocode/track_a.md](docs/pseudocode/track_a.md#results-28).
