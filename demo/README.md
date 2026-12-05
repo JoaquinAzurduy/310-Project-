@@ -2,22 +2,24 @@
 
 A customer-facing recipe finder: type what's in your fridge, get the recipes that use the
 most of it, and read the best match (ingredients, method, servings) right in the page, with
-a print button. It searches every Food.com recipe in the dataset (488,815 after removing
-duplicates and rows that fail to parse).
+a print button. It searches the Food.com recipes rated 3.5 stars or higher: 238,855 of the
+488,815 in the dataset after removing duplicates and rows that fail to parse.
 
 Two tabs return exactly the same top 10, so the page doubles as the brute force vs index
 comparison:
 
 | Tab | Method | Code | Query time (all recipes) |
 |---|---|---|---|
-| Standard search | Brute force: score every recipe, O(n · m) | `combination_index.brute_force` | ~200 ms |
-| Fast search | Inverted index with posting lists sorted by rank | `api/indexed_search.py` | ~0.1–0.3 ms |
+| Standard search | Brute force: score every recipe, O(n · m) | `brute_force.top_k_brute` (Track A) | ~100–150 ms |
+| Fast search | Track A's inverted index, posting lists sorted by rank so it stops early | `api/indexed_search.py` | ~0.1–0.6 ms |
 
-Why not the combination index? At 50,000 recipes it already needs 10.2M keys and 24 s to
-build. At 488,815 it would need on the order of 100M keys, more memory than a laptop has.
+Standard search is Joaquin's Track A brute force (`brute_force.py` and `scoring.py`, copied
+unchanged from `joaquin/d2-plots`) with the `most_used` score. Fast search builds on his inverted
+index. Why not the combination index? At 50,000 recipes it already needs 10.2M keys and 24 s
+to build; at 488,815 it would need on the order of 100M keys, more memory than a laptop has.
 `IndexedSearch` keeps one posting list per ingredient (about 3.4M entries in total) and does
 the fridge-subset work at query time instead. `test_indexed_search.py` checks it against
-brute force on 300 random fridges.
+`top_k_brute` on 300 random fridges.
 
 ## Star ratings
 

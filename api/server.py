@@ -1,8 +1,9 @@
 """Demo API: finds recipes for what's in your fridge, on every Food.com recipe.
 
 Two search methods return the same top 10:
-  brute  - combination_index.brute_force: scores every recipe, O(n * m)
-  fast   - api.indexed_search.IndexedSearch: inverted index with ranked posting lists
+  brute  - brute_force.top_k_brute (Joaquin, Track A): scores every recipe, O(n * m)
+  fast   - api.indexed_search.IndexedSearch: Joaquin's inverted index with posting lists
+           sorted by rank, so it can stop early
 
 Run from the project root:
     python -m uvicorn api.server:app --port 8000
@@ -28,7 +29,7 @@ from pydantic import BaseModel
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from combination_index import brute_force  # noqa: E402
+from brute_force import top_k_brute  # noqa: E402
 
 from api import demo_data  # noqa: E402
 from api.indexed_search import IndexedSearch  # noqa: E402
@@ -238,7 +239,7 @@ def search(req: SearchRequest):
     if not fridge:
         return {**out, "ms": 0, "results": []}
     if req.method == "brute":
-        ms, hits = _timed(lambda: brute_force(fridge, S["recipes"], k), 1)
+        ms, hits = _timed(lambda: top_k_brute(fridge, S["recipes"], k), 1)   # score_most_used
     else:
         ms, hits = _timed(lambda: S["fast"].nearest_recipes(fridge, k), 5)
     extra = _details([rid for rid, _, _ in hits])

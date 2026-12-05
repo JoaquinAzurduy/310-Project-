@@ -1,9 +1,13 @@
 """Indexed search: the exact top-k of brute force without scanning every recipe.
 
-Ranking (same as combination_index.brute_force):
+Ranking: the same as brute_force.top_k_brute with scoring.score_most_used (Joaquin, Track A):
     1. most fridge items used (overlap), then
-    2. fewest total ingredients, then
+    2. fewest total ingredients (fewest missing), then
     3. lowest recipe id.
+
+It is Joaquin's inverted index (one posting list per ingredient) with one change: each
+posting list is sorted by rank, so the search can stop as soon as it has the top k
+instead of scoring every recipe that shares a fridge item.
 
 Why not the combination index? At ~490K recipes it would need on the order of
 100M precomputed keys, which doesn't fit in memory. This index keeps one posting

@@ -1,7 +1,7 @@
 import random
 
 from api.indexed_search import IndexedSearch
-from combination_index import brute_force
+from brute_force import top_k_brute
 
 
 def _random_recipes(n=3000, vocab=60, seed=7):
@@ -23,7 +23,9 @@ def test_matches_brute_force_on_random_fridges():
     for _ in range(300):
         fridge = rng.sample(names, rng.randint(1, 6))
         k = rng.choice([1, 5, 10, 25])
-        assert index.nearest_recipes(fridge, k) == brute_force(fridge, recipes, k)
+        fast = [(rid, name) for rid, name, _overlap in index.nearest_recipes(fridge, k)]
+        brute = [(rid, name) for rid, name, _score in top_k_brute(fridge, recipes, k)]
+        assert fast == brute
 
 
 def test_unknown_items_and_too_few_matches():
