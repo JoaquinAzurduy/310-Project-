@@ -35,6 +35,7 @@ from api.indexed_search import IndexedSearch  # noqa: E402
 
 N = int(os.environ["DEMO_N"]) if os.environ.get("DEMO_N") else None
 K = 10
+MAX_K = 100
 MAX_FRIDGE = 6
 MIN_RATING = float(os.environ.get("MIN_RATING", "3.5"))
 
@@ -198,7 +199,7 @@ class SearchRequest(BaseModel):
 
 @app.get("/api/status")
 def status():
-    out = {"ready": S["ready"], "stage": S["stage"], "error": S["error"], "max_fridge": MAX_FRIDGE}
+    out = {"ready": S["ready"], "stage": S["stage"], "error": S["error"], "max_fridge": MAX_FRIDGE, "max_k": MAX_K}
     if S["ready"]:
         st = S["stats"]
         out.update(recipes=len(S["recipes"]), min_rating=st.get("min_rating"),
@@ -232,7 +233,7 @@ def search(req: SearchRequest):
     if req.method not in ("brute", "fast"):
         raise HTTPException(400, "method must be 'brute' or 'fast'")
     fridge, unknown = _parse_fridge(req.items)
-    k = max(1, min(req.k, 25))
+    k = max(1, min(req.k, MAX_K))
     out = {"fridge": fridge, "unknown": unknown, "method": req.method, "searched": len(S["recipes"])}
     if not fridge:
         return {**out, "ms": 0, "results": []}

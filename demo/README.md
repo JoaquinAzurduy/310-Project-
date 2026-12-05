@@ -61,8 +61,8 @@ cut-off, e.g. `MIN_RATING=4`.
    ```
 
 4. Open http://localhost:5173. The page waits until the API has finished loading.
-   A search is kept in the address bar (`?items=egg,milk,cheese&mode=standard`), so it can be
-   bookmarked or shared.
+   Customers choose how many results to see (top 10, 20, 50 or 100). A search is kept in the
+   address bar (`?items=egg,milk,cheese&mode=standard&top=50`), so it can be bookmarked or shared.
 
 ## Notes
 

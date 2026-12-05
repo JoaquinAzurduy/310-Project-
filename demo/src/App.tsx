@@ -4,6 +4,8 @@ import { FridgeInput } from "./components/FridgeInput";
 import { BoltIcon, FridgeIcon, ListIcon, Notice } from "./components/ui";
 import { SearchView } from "./views/SearchView";
 
+const TOP_CHOICES = [10, 20, 50, 100];
+
 const TABS: { key: Method; label: string; hint: string; about: string; Icon: typeof BoltIcon }[] = [
   {
     key: "brute",
@@ -27,6 +29,10 @@ export default function App() {
   const [offline, setOffline] = useState(false);
   // The search lives in the address bar, so a search can be bookmarked or shared.
   const [tab, setTab] = useState<Method>(() => (new URLSearchParams(location.search).get("mode") === "standard" ? "brute" : "fast"));
+  const [top, setTop] = useState<number>(() => {
+    const n = Number(new URLSearchParams(location.search).get("top"));
+    return TOP_CHOICES.includes(n) ? n : 10;
+  });
   const [items, setItems] = useState<string[]>(() =>
     (new URLSearchParams(location.search).get("items") ?? "").split(",").map((s) => s.trim()).filter(Boolean),
   );
@@ -60,9 +66,10 @@ export default function App() {
     const q = new URLSearchParams();
     if (items.length) q.set("items", items.join(","));
     if (tab === "brute") q.set("mode", "standard");
+    if (top !== 10) q.set("top", String(top));
     const qs = q.toString().replaceAll("%2C", ",");
     history.replaceState(null, "", qs ? `?${qs}` : location.pathname);
-  }, [items, tab]);
+  }, [items, tab, top]);
 
   useEffect(() => {
     if (status?.ready) getJSON<string[][]>("/api/examples").then(setExamples).catch(() => {});
@@ -189,14 +196,16 @@ export default function App() {
                   </button>
                 ))}
               </div>
-              <p className="max-w-md text-sm text-muted">{current.about}</p>
+              <TopPicker value={top} onChange={setTop} />
             </div>
+            <p className="mt-3 max-w-3xl text-sm text-muted print:hidden">{current.about}</p>
 
             <section role="tabpanel" id="search-panel" aria-labelledby={`tab-${tab}`} className="mt-5">
               <SearchView
                 key={tab}
                 items={items}
                 method={tab}
+                top={top}
                 timeFor={(m, fridge) => times[`${m}:${fridge}`] ?? null}
                 onTimed={(m, fridge, ms) => setTimes((t) => ({ ...t, [`${m}:${fridge}`]: ms }))}
               />
@@ -209,6 +218,31 @@ export default function App() {
         <div className="mx-auto max-w-6xl px-5 py-5 text-sm text-muted">Recipes and ratings from Food.com{status?.min_rating ? `, rated ${status.min_rating} stars or higher` : ""}. Results rank recipes by how many of your ingredients they use, then by fewest extra ingredients.</div>
       </footer>
     </div>
+  );
+}
+
+/** "Show top 10 / 20 / 50 / 100": a radio group styled as a segmented control. */
+function TopPicker({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  return (
+    <fieldset className="flex items-center gap-3">
+      <legend className="sr-only">Number of recipes to show</legend>
+      <span aria-hidden className="text-sm font-medium text-muted">
+        Show top
+      </span>
+      <div className="inline-flex rounded-xl border border-line bg-white p-1 shadow-sm">
+        {TOP_CHOICES.map((n) => (
+          <label
+            key={n}
+            className={`cursor-pointer rounded-lg px-3.5 py-1.5 text-sm font-semibold tabular-nums transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-leaf ${
+              value === n ? "bg-leaf text-white" : "text-ink hover:bg-leaf-tint"
+            }`}
+          >
+            <input type="radio" name="top" value={n} checked={value === n} onChange={() => onChange(n)} className="sr-only" />
+            {n}
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 

@@ -106,8 +106,8 @@ function useRequest<T>(load: (signal: AbortSignal) => Promise<T>, key: string, e
   return { data, error, loading };
 }
 
-export const useSearch = (items: string[], method: Method) =>
-  useRequest<SearchResponse>((s) => request("/api/search", { items, method, k: 10 }, s), `${method}|${items.join("|")}`, items.length > 0);
+export const useSearch = (items: string[], method: Method, top: number) =>
+  useRequest<SearchResponse>((s) => request("/api/search", { items, method, k: top }, s), `${method}|${top}|${items.join("|")}`, items.length > 0);
 
 export const useRecipe = (id: number | null, items: string[]) =>
   useRequest<RecipeDetail>(

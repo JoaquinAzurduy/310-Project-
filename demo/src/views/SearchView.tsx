@@ -6,20 +6,22 @@ import { BasketIcon, BoltIcon, ClockIcon, Notice, Rating, Spinner } from "../com
 type Props = {
   items: string[];
   method: Method;
+  /** How many results to show. */
+  top: number;
   /** Time a method took for a (cleaned) fridge, if it has run. */
   timeFor: (method: Method, fridge: string) => number | null;
   onTimed: (method: Method, fridge: string, ms: number) => void;
 };
 
-export function SearchView({ items, method, timeFor, onTimed }: Props) {
-  const { data, error, loading } = useSearch(items, method);
+export function SearchView({ items, method, top, timeFor, onTimed }: Props) {
+  const { data, error, loading } = useSearch(items, method, top);
   const [selected, setSelected] = useState<number | null>(null);
   const detailRef = useRef<HTMLDivElement>(null);
 
   // New results: open the best match.
   useEffect(() => {
     setSelected(data?.results[0]?.id ?? null);
-    if (data && data.results.length) onTimed(data.method, data.fridge.join("|"), data.ms);
+    if (data && data.results.length) onTimed(data.method, `${top}:${data.fridge.join("|")}`, data.ms);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data]);
 
@@ -35,7 +37,7 @@ export function SearchView({ items, method, timeFor, onTimed }: Props) {
 
   return (
     <div className={`space-y-5 transition-opacity ${loading ? "opacity-60" : ""}`} aria-busy={loading}>
-      <SpeedBanner method={method} ms={data.ms} searched={data.searched} otherMs={timeFor(method === "fast" ? "brute" : "fast", data.fridge.join("|"))} />
+      <SpeedBanner method={method} ms={data.ms} searched={data.searched} otherMs={timeFor(method === "fast" ? "brute" : "fast", `${top}:${data.fridge.join("|")}`)} />
       {data.unknown.length > 0 && (
         <Notice tone="warn">
           We couldn’t find {data.unknown.map((u) => `“${u}”`).join(", ")} in any recipe, so {data.unknown.length === 1 ? "it was" : "they were"} left out.
