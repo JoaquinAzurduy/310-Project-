@@ -74,7 +74,8 @@ powershell -ExecutionPolicy Bypass -File demo\start_public.ps1
 
 This builds the page, starts the API (which also serves the page at http://localhost:8000), and
 opens a free Cloudflare quick tunnel. The public `https://….trycloudflare.com` link is copied to
-the clipboard. It needs `cloudflared.exe` in `%LOCALAPPDATA%\cloudflared\`. The link only works
+the clipboard. The first run downloads Cloudflare's `cloudflared.exe` into `demo\tools\`
+(gitignored) and checks its signature. The link only works
 while the laptop and that window stay open, and it **changes every run**, so update the slide
 link right before presenting. Google Slides can't embed a live site: link a picture or button
 on the slide to the URL (select it, Ctrl+K, paste). Clicking it in present mode opens a browser tab.

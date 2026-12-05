@@ -9,11 +9,26 @@ param([int]$Port = 8000)
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 
-$cloudflared = Join-Path $env:LOCALAPPDATA "cloudflared\cloudflared.exe"
+# cloudflared lives next to this script (demo\tools, gitignored). If it isn't there or on
+# PATH, download Cloudflare's official build once and check its signature.
+$cloudflared = Join-Path $PSScriptRoot "tools\cloudflared.exe"
 if (-not (Test-Path $cloudflared)) {
     $cmd = Get-Command cloudflared -ErrorAction SilentlyContinue
     if ($cmd) { $cloudflared = $cmd.Source }
-    else { throw "cloudflared not found. Download it from https://github.com/cloudflare/cloudflared/releases (cloudflared-windows-amd64.exe) to $cloudflared" }
+    else {
+        Write-Host "Downloading cloudflared (about 50 MB, once)..." -ForegroundColor Cyan
+        New-Item -ItemType Directory -Force (Split-Path $cloudflared) | Out-Null
+        $part = "$cloudflared.part"
+        $ProgressPreference = "SilentlyContinue"
+        Invoke-WebRequest -UseBasicParsing -OutFile $part `
+            "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe"
+        $sig = Get-AuthenticodeSignature $part
+        if ($sig.Status -ne "Valid" -or $sig.SignerCertificate.Subject -notmatch "Cloudflare") {
+            Remove-Item $part
+            throw "The downloaded cloudflared isn't signed by Cloudflare; not using it."
+        }
+        Move-Item -Force $part $cloudflared
+    }
 }
 
 Write-Host "Building the page..." -ForegroundColor Cyan
