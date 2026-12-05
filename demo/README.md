@@ -66,6 +66,19 @@ cut-off, e.g. `MIN_RATING=4`.
    Customers choose how many results to see (top 10, 20, 50 or 100). A search is kept in the
    address bar (`?items=egg,milk,cheese&mode=standard&top=50`), so it can be bookmarked or shared.
 
+## Present it live (public link)
+
+```
+powershell -ExecutionPolicy Bypass -File demo\start_public.ps1
+```
+
+This builds the page, starts the API (which also serves the page at http://localhost:8000), and
+opens a free Cloudflare quick tunnel. The public `https://….trycloudflare.com` link is copied to
+the clipboard. It needs `cloudflared.exe` in `%LOCALAPPDATA%\cloudflared\`. The link only works
+while the laptop and that window stay open, and it **changes every run**, so update the slide
+link right before presenting. Google Slides can't embed a live site: link a picture or button
+on the slide to the URL (select it, Ctrl+K, paste). Clicking it in present mode opens a browser tab.
+
 ## Notes
 
 - `api/demo_data.py` loads and cleans the recipes, `api/indexed_search.py` is the fast index,

@@ -7,6 +7,7 @@ Two search methods return the same top 10:
 
 Run from the project root:
     python -m uvicorn api.server:app --port 8000
+With demo/dist built (npm run build), http://localhost:8000 also serves the page.
 Set DEMO_N to load fewer recipes (default: all of them).
 Recipes rated under MIN_RATING stars (default 3.5), or not rated at all, are left out
 when data/ has the ratings file (see api/demo_data.py). MIN_RATING=0 keeps every rated recipe.
@@ -267,3 +268,13 @@ def recipe(rid: int, have: str = Query("", description="comma-separated fridge i
         "ingredients": [{"text": line, "have": _have(line, fridge)} for line in lines if line],
         "steps": [s for s in (_tidy(x) for x in _json_list(row["steps"])) if s],
     }
+
+
+# ---- The page -----------------------------------------------------------------
+# After `npm run build` in demo/, the API also serves the finished page, so one
+# address (http://localhost:8000, or a public tunnel to it) runs the whole demo.
+# Mounted last, so every /api route above takes precedence.
+DIST = ROOT / "demo" / "dist"
+if DIST.is_dir():
+    from fastapi.staticfiles import StaticFiles
+    app.mount("/", StaticFiles(directory=DIST, html=True), name="page")
