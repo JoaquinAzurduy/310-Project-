@@ -48,3 +48,16 @@ Pseudocode, complexity, and why the index beats brute force: [docs/pseudocode/tr
 ```bash
 python benchmark.py --sizes 1000 10000 100000 --repeats 3
 ```
+
+## Synthetic data (#25)
+
+The real dataset stops at 231,637 recipes. `synthetic.py` makes bigger fake databases (500K, 1M, ...) in the same format as `load_recipes()`. Each ingredient appears in the same share of fake recipes as of real ones, so salt is in about half of them and rare spices stay rare.
+
+```python
+from synthetic import make_synthetic
+recipes = make_synthetic(1_000_000)
+```
+
+```bash
+python synthetic.py 1000000   # generate and compare with the real data
+```
