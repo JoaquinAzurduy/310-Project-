@@ -1,5 +1,5 @@
 from benchmark import write_csv
-from plot_results import METHODS, ms_label, plot, read_rows, size_label, style
+from plot_results import METHODS, ms_label, plot, read_rows, short_ms, size_label, style
 
 
 def fake_rows(method, build_ms, slope_ms_per_k):
@@ -34,6 +34,15 @@ def test_colors_follow_the_method():
     assert name == "Set cover" and color.startswith("#")
 
 
+def test_custom_legend_labels_and_note(tmp_path):
+    path = tmp_path / "c.csv"
+    write_csv(fake_rows("brute_force", 0, 0.2) + fake_rows("lsh", 2, 0.01), path)
+    out = plot([path], tmp_path / "c.png", "test",
+               labels={"lsh": "MinHash LSH (finds 45% of top 10)"}, note="LSH is approximate.")
+    assert out.read_bytes()[:4] == b"\x89PNG"
+
+
 def test_axis_labels():
     assert [size_label(n) for n in (1_000, 200_000, 1_000_000)] == ["1K", "200K", "1M"]
     assert [ms_label(t) for t in (0.1, 10, 2000)] == ["0.1 ms", "10 ms", "2 s"]
+    assert [short_ms(t) for t in (0.234, 3.21, 98.4, 5106)] == ["0.23 ms", "3.2 ms", "98 ms", "5.1 s"]

@@ -80,3 +80,18 @@ python plot_results.py a.csv b.csv --out combined.png --title "..."   # any CSVs
 ```
 
 ![Brute force vs inverted index on the real data](benchmarks/results/brute_vs_index.png)
+
+## Every search method in one figure (#31)
+
+```bash
+python experiment_combined.py   # needs Rohan's jaccard_brute.py, minhash.py, lsh.py (about 2 minutes)
+```
+
+![Every search method on the real data](benchmarks/results/combined.png)
+
+At 200K recipes (full table: `benchmarks/results/combined_summary.md`):
+
+- **MinHash LSH is by far the fastest search** (0.23 ms) and grows more slowly than linear (slope 0.5), but it is approximate: it finds 45% of the exact Jaccard top 10, and on small databases many fridges get no result.
+- **The inverted index** (26 ms) beats **brute force** (35 ms); both are exact and linear.
+- **Jaccard brute force** (103 ms) is the slowest because it computes a full set similarity with every recipe and sorts all of them.
+- **Building LSH is expensive** (5.1 s vs 98 ms for the index), so it only pays off for many searches.
