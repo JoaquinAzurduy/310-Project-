@@ -52,6 +52,12 @@ def test_nothing_left_gives_empty_string():
     assert normalize_ingredient("2 cups") == ""
 
 
+def test_same_name_is_one_shared_string():
+    (a,) = normalize_ingredients(["Eggs"])
+    (b,) = normalize_ingredients(["large eggs"])
+    assert a is b
+
+
 def test_normalize_ingredients_merges_duplicates_and_splits():
     got = normalize_ingredients(["Eggs", "egg", "large eggs", "salt & pepper", ""])
     assert got == frozenset({"egg", "salt", "black pepper"})

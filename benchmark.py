@@ -26,6 +26,8 @@ How the timing works, so every method is measured the same way:
   * Database sizes are nested: the 1K database is the first 1,000 recipes of
     one fixed random order, the 2K one adds the next 1,000, and so on. Any
     change between sizes comes from size, not from getting different recipes.
+    Each database is a compact copy, so a scan reads memory in order at
+    every size (see the comment in run_benchmark).
   * Every method and size answers the same fridges (make_queries).
   * Each (method, size) is measured `repeats` times; the CSV keeps the median
     (robust to a slow outlier) plus the fastest and slowest repeat.
@@ -126,7 +128,14 @@ def run_benchmark(methods, recipes=None, sizes=DEFAULT_SIZES, repeats=5,
 
     rows = []
     for n in sizes:
-        db = {rid: recipes[rid] for rid in order[:n]}
+        # Which recipes: the first n of the random order. Each one is copied, in
+        # loaded order, so the database sits compactly in memory like a real
+        # database of n recipes would. Scanning recipes scattered across a
+        # bigger pool jumps around memory, and that cost grows with n: it made
+        # brute force look worse than linear (about 200 -> 480 ns per recipe).
+        chosen = set(order[:n])
+        db = {rid: (name, frozenset(ings))
+              for rid, (name, ings) in recipes.items() if rid in chosen}
         for name, setup in methods.items():
             build_ms, query_ms = time_method(setup, db, queries, repeats)
             row = {

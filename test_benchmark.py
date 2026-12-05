@@ -57,7 +57,7 @@ def test_run_benchmark_rows_csv_and_nested_sizes(tmp_path):
     seen = []
 
     def recording_method(recipes):
-        seen.append(set(recipes))
+        seen.append(list(recipes))
         return lambda fridge: None
 
     out = tmp_path / "results" / "test.csv"
@@ -71,9 +71,11 @@ def test_run_benchmark_rows_csv_and_nested_sizes(tmp_path):
     assert len(written) == 3
 
     # 2 repeats per size; the smaller databases sit inside the bigger ones
-    small, medium, large = seen[0], seen[2], seen[4]
+    small, medium, large = (set(ids) for ids in (seen[0], seen[2], seen[4]))
     assert (len(small), len(medium), len(large)) == (100, 200, 400)
     assert small <= medium <= large
+    # ...but each one keeps the recipes in their original (memory) order
+    assert all(ids == sorted(ids) for ids in seen)
 
 
 def test_track_a_methods_run_and_agree():
