@@ -81,6 +81,27 @@ python plot_results.py a.csv b.csv --out combined.png --title "..."   # any CSVs
 
 ![Brute force vs inverted index on the real data](benchmarks/results/brute_vs_index.png)
 
+## Ranked index: exact top-k that stops early (Henry)
+
+`ranked_index.py` extends `InvertedIndex` with posting lists sorted by how `most_used` ranks
+recipes, so a query reads them only until it has the top k instead of scoring every
+candidate. `RankedIndex(recipes).top_k(fridge, k)` has the same contract as `top_k_brute` and
+returns identical results (`test_ranked_index.py`; other scoring rules fall back to the plain
+index). Pseudocode, correctness and complexity: [docs/pseudocode/ranked_index.md](docs/pseudocode/ranked_index.md).
+
+```bash
+python ranked_index.py chicken rice broccoli
+python experiment_ranked_index.py   # all three exact methods on the benchmark setup (#23)
+```
+
+![Exact top-10 search on the real data](benchmarks/results/ranked_index.png)
+
+## Demo (Henry)
+
+A customer-facing recipe finder in `demo/` (React) with a Python API in `api/`: Standard search
+runs `top_k_brute`, Fast search runs `RankedIndex`. Setup, star-rating filter and the public
+link for presenting: [demo/README.md](demo/README.md).
+
 ## Every search method in one figure (#31)
 
 ```bash

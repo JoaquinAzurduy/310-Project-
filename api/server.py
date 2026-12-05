@@ -2,8 +2,8 @@
 
 Two search methods return the same top 10:
   brute  - brute_force.top_k_brute (Joaquin, Track A): scores every recipe, O(n * m)
-  fast   - api.indexed_search.IndexedSearch: Joaquin's inverted index with posting lists
-           sorted by rank, so it can stop early
+  fast   - ranked_index.RankedIndex: Joaquin's inverted index with posting lists sorted
+           by rank, so it can stop early (docs/pseudocode/ranked_index.md)
 
 Run from the project root:
     python -m uvicorn api.server:app --port 8000
@@ -33,7 +33,7 @@ sys.path.insert(0, str(ROOT))
 from brute_force import top_k_brute  # noqa: E402
 
 from api import demo_data  # noqa: E402
-from api.indexed_search import IndexedSearch  # noqa: E402
+from ranked_index import RankedIndex  # noqa: E402
 
 N = int(os.environ["DEMO_N"]) if os.environ.get("DEMO_N") else None
 K = 10
@@ -53,7 +53,7 @@ def _build():
         vocab = Counter(i for _, ings in recipes.values() for i in ings)
         S["vocab"] = sorted(vocab.items(), key=lambda kv: -kv[1])
         S["stage"] = "Building the ingredient index"
-        S["fast"] = IndexedSearch(recipes)
+        S["fast"] = RankedIndex(recipes)
         S["build_s"] = round(time.perf_counter() - t0, 1)
         S.update(ready=True, stage="Ready")
     except Exception as e:  # surface load errors in the UI instead of a dead server
@@ -81,7 +81,7 @@ def _parse_fridge(items):
         if not c or c in seen:
             continue
         seen.add(c)
-        (known if c in S["fast"].sets else unknown).append(c)
+        (known if c in S["fast"].postings else unknown).append(c)
     if len(known) + len(unknown) > MAX_FRIDGE:
         raise HTTPException(400, f"Use at most {MAX_FRIDGE} ingredients.")
     return known, unknown
@@ -226,7 +226,7 @@ def examples():
     wanted = [["egg", "milk", "cheese"], ["chicken", "rice", "spinach"],
               ["ground beef", "onion", "tomato"], ["banana", "egg", "vanilla"],
               ["potato", "garlic", "bacon"], ["salmon", "lemon", "dill"]]
-    return [f for f in wanted if all(i in S["fast"].sets for i in f)]
+    return [f for f in wanted if all(i in S["fast"].postings for i in f)]
 
 
 @app.post("/api/search")
@@ -242,7 +242,7 @@ def search(req: SearchRequest):
     if req.method == "brute":
         ms, hits = _timed(lambda: top_k_brute(fridge, S["recipes"], k), 1)   # score_most_used
     else:
-        ms, hits = _timed(lambda: S["fast"].nearest_recipes(fridge, k), 5)
+        ms, hits = _timed(lambda: S["fast"].top_k(fridge, k), 5)
     extra = _details([rid for rid, _, _ in hits])
     return {**out, "ms": ms, "results": [_summary(rid, fridge, extra.get(rid)) for rid, _, _ in hits]}
 

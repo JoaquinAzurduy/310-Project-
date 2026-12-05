@@ -11,15 +11,19 @@ comparison:
 | Tab | Method | Code | Query time (all recipes) |
 |---|---|---|---|
 | Standard search | Brute force: score every recipe, O(n · m) | `brute_force.top_k_brute` (Track A) | ~100–150 ms |
-| Fast search | Track A's inverted index, posting lists sorted by rank so it stops early | `api/indexed_search.py` | ~0.1–0.6 ms |
+| Fast search | Track A's inverted index, posting lists sorted by rank so it stops early | `ranked_index.RankedIndex` | ~0.5–1 ms |
 
-Standard search is Joaquin's Track A brute force (`brute_force.py` and `scoring.py`, copied
-unchanged from `joaquin/d2-plots`) with the `most_used` score. Fast search builds on his inverted
-index. Why not the combination index? At 50,000 recipes it already needs 10.2M keys and 24 s
-to build; at 488,815 it would need on the order of 100M keys, more memory than a laptop has.
-`IndexedSearch` keeps one posting list per ingredient (about 3.4M entries in total) and does
-the fridge-subset work at query time instead. `test_indexed_search.py` checks it against
-`top_k_brute` on 300 random fridges.
+Standard search is Joaquin's Track A brute force (`brute_force.py`, `scoring.py`) with the
+`most_used` score. Fast search is `ranked_index.py`, which extends his `InvertedIndex`: the
+plain index still scores every recipe that shares a fridge item (about 17% of them), while the
+ranked index reads its sorted posting lists only until it has the top k. How it works and why it
+returns the same answer: `docs/pseudocode/ranked_index.md`. `test_ranked_index.py` checks it
+against `top_k_brute`, and `experiment_ranked_index.py` times all three on Joaquin's benchmark
+setup.
+
+The demo searches a bigger, richer copy of Food.com than the experiments (`recipes_ingredients.csv`,
+which has quantities, servings and steps for the recipe view) and cleans it with its own loader in
+`api/demo_data.py`, so its timings differ from `benchmarks/results/`.
 
 ## Star ratings
 
@@ -82,7 +86,7 @@ on the slide to the URL (select it, Ctrl+K, paste). Clicking it in present mode 
 
 ## Notes
 
-- `api/demo_data.py` loads and cleans the recipes, `api/indexed_search.py` is the fast index,
+- `api/demo_data.py` loads and cleans the recipes, `ranked_index.py` is the fast index,
   and `api/server.py` serves the page.
 - Results ignore pantry staples (salt, pepper, oil, butter, sugar, flour, ...), so a recipe can
   show "Just pantry staples to add".
