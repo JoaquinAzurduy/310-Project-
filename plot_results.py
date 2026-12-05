@@ -1,0 +1,214 @@
+"""Plot runtime curves from benchmark CSVs (issue #24, D2).
+
+Reads CSVs written by benchmark.py and draws two log-log charts side by side:
+  left:  time per query vs number of recipes, one line per method
+  right: one-time build cost (index, signatures...) vs number of recipes
+On log-log axes a straight line means a power law, and its slope is the
+exponent. The dashed gray line has slope 1 (linear growth), so a method that
+runs parallel to it is Theta(N). The shaded band around each line goes from
+the fastest to the slowest repeat.
+
+Run:
+  python plot_results.py            # the Track A figures from #28
+  python plot_results.py a.csv b.csv --out fig.png --title "..."   # any CSVs
+
+Several CSVs can go in one figure (e.g. brute force + index + LSH for #31);
+each method keeps the same color in every figure.
+"""
+import argparse
+import csv
+import os
+
+import matplotlib
+matplotlib.use("Agg")  # draw to a file, no window needed
+import matplotlib.pyplot as plt
+from matplotlib.ticker import FuncFormatter, LogLocator, NullFormatter
+
+from benchmark import RESULTS_DIR
+
+# Color follows the method, in a fixed order (validated colorblind-safe).
+METHODS = {
+    "brute_force": ("Brute force", "#257de0"),
+    "inverted_index": ("Inverted index", "#f47230"),
+    "lsh": ("MinHash LSH", "#00b894"),
+}
+EXTRA_COLORS = ["#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+TEXT, TEXT_2, GRID, AXIS, REFERENCE = "#191919", "#666666", "#ebebeb", "#cccccc", "#9a9a9a"
+
+TRACK_A_FIGURES = [
+    ("brute_vs_index.csv", "brute_vs_index.png", "Brute force vs inverted index: real Food.com data"),
+    ("brute_vs_index_synthetic.csv", "brute_vs_index_synthetic.png",
+     "Brute force vs inverted index: synthetic data up to 1M recipes"),
+]
+
+
+def read_rows(paths):
+    """{method: [row, ...] sorted by size} from one or more benchmark CSVs."""
+    by_method = {}
+    for path in paths:
+        with open(path) as f:
+            for row in csv.DictReader(f):
+                row = {k: (v if k == "method" else float(v)) for k, v in row.items()}
+                by_method.setdefault(row["method"], []).append(row)
+    for rows in by_method.values():
+        rows.sort(key=lambda r: r["n_recipes"])
+    return by_method
+
+
+def style(method, order):
+    if method in METHODS:
+        return METHODS[method]
+    extra = [m for m in order if m not in METHODS]
+    return method.replace("_", " ").capitalize(), EXTRA_COLORS[extra.index(method) % len(EXTRA_COLORS)]
+
+
+def size_label(n, _pos=None):
+    if n >= 1e6:
+        return f"{n / 1e6:g}M"
+    return f"{n / 1e3:g}K" if n >= 1e3 else f"{n:g}"
+
+
+def ms_label(ms, _pos=None):
+    if ms >= 1000:
+        return f"{ms / 1000:g} s"
+    return f"{ms:g} ms"
+
+
+def short_ms(ms):
+    return f"{ms:.0f} ms" if ms >= 10 else f"{ms:.1f} ms" if ms >= 1 else f"{ms:.2f} ms"
+
+
+def setup_axes(ax, title):
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ax.set_title(title, loc="left", fontsize=11, color=TEXT, pad=10)
+    ax.set_xlabel("Recipes in the database (log scale)", color=TEXT_2, fontsize=9)
+    ax.xaxis.set_major_formatter(FuncFormatter(size_label))
+    ax.yaxis.set_major_locator(LogLocator(base=10))
+    ax.yaxis.set_major_formatter(FuncFormatter(ms_label))
+    for axis in (ax.xaxis, ax.yaxis):
+        axis.set_minor_formatter(NullFormatter())
+    ax.tick_params(colors=TEXT_2, labelsize=8.5, which="both", length=0)
+    ax.grid(True, which="major", color=GRID, linewidth=0.8)
+    ax.set_axisbelow(True)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    for side in ("left", "bottom"):
+        ax.spines[side].set_color(AXIS)
+
+
+def slope_one(ax, xs, y_start, label_text):
+    """Dashed reference line of slope 1 starting at (xs[0], y_start)."""
+    x0, x1 = xs[0], xs[-1]
+    ax.plot([x0, x1], [y_start, y_start * x1 / x0], linestyle=(0, (4, 3)),
+            color=REFERENCE, linewidth=1.2, zorder=1)
+    ax.annotate(label_text, (x1, y_start * x1 / x0), xytext=(6, 0), textcoords="offset points",
+                color=TEXT_2, fontsize=8, va="center")
+
+
+def draw_series(ax, rows, label, color, y_key, band=None):
+    xs = [r["n_recipes"] for r in rows]
+    ys = [r[y_key] for r in rows]
+    if band:
+        ax.fill_between(xs, [r[band[0]] for r in rows], [r[band[1]] for r in rows],
+                        color=color, alpha=0.18, linewidth=0, zorder=2)
+    ax.plot(xs, ys, color=color, linewidth=2, marker="o", markersize=5.5,
+            markeredgecolor="white", markeredgewidth=1.2, label=label, zorder=3)
+    return xs, ys
+
+
+def end_labels(ax, ends, min_gap=12):
+    """Name + last value at the end of each line, in text color, nudged apart
+    (at least min_gap points) so labels of close lines never overlap."""
+    ax.autoscale_view()
+    to_points = 72 / ax.figure.dpi
+    ends = sorted((ax.transData.transform((x, y))[1] * to_points, x, y, text)
+                  for x, y, text in ends)
+    previous = None
+    for y_pt, x, y, text in ends:
+        target = y_pt if previous is None else max(y_pt, previous + min_gap)
+        previous = target
+        ax.annotate(text, (x, y), xytext=(8, target - y_pt), textcoords="offset points",
+                    color=TEXT, fontsize=8.5, va="center")
+
+
+def decade_ticks(ax, xs):
+    """Ticks at 1K, 10K, 100K, 1M, only inside the measured range."""
+    ax.set_xticks([t for t in (1e2, 1e3, 1e4, 1e5, 1e6, 1e7) if min(xs) * 0.99 <= t <= max(xs) * 1.01])
+
+
+def plot(paths, out, title):
+    by_method = read_rows(paths)
+    order = list(by_method)
+    fig, (left, right) = plt.subplots(1, 2, figsize=(11, 4.8), dpi=200,
+                                      gridspec_kw={"width_ratios": [1.35, 1], "wspace": 0.55})
+    fig.patch.set_facecolor("white")
+    fig.subplots_adjust(left=0.07, right=0.88, top=0.78, bottom=0.13)  # fixed before labels are placed
+
+    repeats = int(next(iter(by_method.values()))[0]["repeats"])
+    queries = int(next(iter(by_method.values()))[0]["n_queries"])
+    setup_axes(left, "Time per search")
+    first_y, ends, all_x = [], [], []
+    for method in order:
+        label, color = style(method, order)
+        xs, ys = draw_series(left, by_method[method], label, color, "query_ms",
+                             band=("query_ms_min", "query_ms_max"))
+        first_y.append(ys[0])
+        ends.append((xs[-1], ys[-1], f"{label}  {short_ms(ys[-1])}"))
+        all_x += xs
+    slope_one(left, sorted(set(all_x)), min(first_y) / 3, "linear growth\n(slope 1)")
+    left.legend(frameon=False, fontsize=8.5, labelcolor=TEXT, loc="upper left")
+    end_labels(left, ends)
+    decade_ticks(left, all_x)
+
+    setup_axes(right, "One-time build cost")
+    builders = [m for m in order if min(r["build_ms"] for r in by_method[m]) > 0.05]
+    ends, build_x, build_first = [], [], []
+    for method in builders:
+        label, color = style(method, order)
+        xs, ys = draw_series(right, by_method[method], label, color, "build_ms")
+        ends.append((xs[-1], ys[-1], f"{label}  {short_ms(ys[-1])}"))
+        build_x += xs
+        build_first.append(ys[0])
+    if builders:
+        slope_one(right, sorted(set(build_x)), min(build_first) / 3, "linear growth\n(slope 1)")
+        if len(builders) > 1:
+            right.legend(frameon=False, fontsize=8.5, labelcolor=TEXT, loc="upper left")
+        end_labels(right, ends)
+        decade_ticks(right, build_x)
+    else:
+        right.text(0.5, 0.5, "No method builds anything", transform=right.transAxes,
+                   ha="center", color=TEXT_2)
+
+    for ax in (left, right):  # room on the right for the end-of-line labels
+        lo, hi = ax.get_xlim()
+        ax.set_xlim(lo, hi * 4.5)
+
+    fig.text(0.07, 0.955, title, ha="left", fontsize=13, color=TEXT, fontweight="bold")
+    fig.text(0.07, 0.905, f"Median of {repeats} repeats, {queries} fridges per repeat. "
+             "Shaded band: fastest to slowest repeat. Both axes are logarithmic.",
+             color=TEXT_2, fontsize=9)
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    fig.savefig(out, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+    return out
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Plot runtime curves from benchmark CSVs")
+    parser.add_argument("csv", nargs="*", help="benchmark CSVs (default: the Track A results)")
+    parser.add_argument("--out", help="PNG to write (default: next to the first CSV)")
+    parser.add_argument("--title", default="Runtime vs database size")
+    args = parser.parse_args()
+
+    if args.csv:
+        out = args.out or os.path.splitext(args.csv[0])[0] + ".png"
+        print("Wrote", plot(args.csv, out, args.title))
+        return
+    for csv_name, png_name, title in TRACK_A_FIGURES:
+        path = os.path.join(RESULTS_DIR, csv_name)
+        print("Wrote", os.path.relpath(plot([path], os.path.join(RESULTS_DIR, png_name), title)))
+
+
+if __name__ == "__main__":
+    main()

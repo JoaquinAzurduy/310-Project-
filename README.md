@@ -69,3 +69,14 @@ python experiment_brute_vs_index.py   # about 2 minutes; --quick for a short run
 ```
 
 Writes `benchmarks/results/brute_vs_index.csv` (real data, 1K → 200K), `brute_vs_index_synthetic.csv` (fake data, 1K → 1M) and `brute_vs_index_summary.md`. What the numbers mean: [docs/pseudocode/track_a.md](docs/pseudocode/track_a.md#results-28).
+
+## Plots (#24)
+
+`plot_results.py` turns benchmark CSVs into log-log runtime charts: time per search on the left, one-time build cost on the right, and a dashed slope-1 line showing what linear growth looks like. Each method keeps the same color in every chart.
+
+```bash
+python plot_results.py                                      # Track A figures in benchmarks/results/
+python plot_results.py a.csv b.csv --out combined.png --title "..."   # any CSVs, e.g. with LSH
+```
+
+![Brute force vs inverted index on the real data](benchmarks/results/brute_vs_index.png)
