@@ -40,3 +40,11 @@ python inverted_index.py chicken rice broccoli
 ```
 
 Pseudocode, complexity, and why the index beats brute force: [docs/pseudocode/track_a.md](docs/pseudocode/track_a.md).
+
+## Benchmarks (#23)
+
+`benchmark.py` times any search method on databases of 1K → 200K recipes and writes a CSV to `benchmarks/results/`. To time your own method, write a setup function that builds what it needs and returns a query function; the top of `benchmark.py` shows how, including Rohan's LSH.
+
+```bash
+python benchmark.py --sizes 1000 10000 100000 --repeats 3
+```
