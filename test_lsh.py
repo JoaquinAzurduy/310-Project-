@@ -1,90 +1,96 @@
-"""LSH banding on top of MinHash signatures (issue #14, B3).
+import pytest
 
-Idea: instead of comparing a query against all 180,000 recipes, we only
-compare it against a small set of CANDIDATES.
-
-How candidates are found:
-  1. Cut each signature (length n) into `bands` pieces of `rows` numbers
-     each, so n = bands * rows.
-  2. For every band, put the recipe into a bucket labelled by that piece.
-  3. Two recipes are CANDIDATES if they land in the same bucket in at
-     least one band (all `rows` numbers in that band are equal).
-
-If two sets have Jaccard similarity s, then
-     P(candidates) = 1 - (1 - s**rows) ** bands
-This is the "S-curve": similar pairs are almost always found, dissimilar
-pairs almost never, and `bands` / `rows` decide where the curve bends.
-"""
-import numpy as np
-
-from jaccard_brute import jaccard
-from minhash import DEFAULT_NUM_HASHES, PRIME
-
-# Starting default: 32 bands x 4 rows = 128 hashes. experiment_lsh_params.py
-# shows the trade-off for other choices; change this if your results say so.
-DEFAULT_BANDS = 32
+from jaccard_brute import nearest_recipes
+from lsh import (LSHIndex, build_index, candidate_probability, lsh_nearest,
+                 threshold, valid_band_choices)
+from minhash import MinHasher, build_signatures
 
 
-def candidate_probability(s, bands, rows):
-    """Theory: chance that a pair with Jaccard similarity s becomes candidates."""
-    return 1 - (1 - s ** rows) ** bands
+def pair(j, union_size=20):
+    """Two sets whose true Jaccard similarity is j."""
+    inter = round(j * union_size)
+    rest = union_size - inter
+    half = rest // 2
+    common = {f"c{i}" for i in range(inter)}
+    return (common | {f"a{i}" for i in range(half)},
+            common | {f"b{i}" for i in range(rest - half)})
 
 
-def threshold(bands, rows):
-    """Rough similarity where the S-curve rises from 'unlikely' to 'likely'."""
-    return (1 / bands) ** (1 / rows)
+def test_bands_must_divide_num_hashes():
+    with pytest.raises(ValueError):
+        LSHIndex(num_hashes=128, bands=30)
 
 
-def valid_band_choices(num_hashes=DEFAULT_NUM_HASHES):
-    """All (bands, rows) pairs with bands * rows == num_hashes."""
-    return [(b, num_hashes // b) for b in range(1, num_hashes + 1) if num_hashes % b == 0]
+def test_probability_endpoints_and_increasing():
+    assert candidate_probability(0.0, 32, 4) == 0.0
+    assert candidate_probability(1.0, 32, 4) == 1.0
+    ps = [candidate_probability(s / 10, 32, 4) for s in range(11)]
+    assert ps == sorted(ps)
 
 
-class LSHIndex:
-    def __init__(self, num_hashes=DEFAULT_NUM_HASHES, bands=DEFAULT_BANDS):
-        if num_hashes % bands != 0:
-            raise ValueError(f"bands ({bands}) must divide num_hashes ({num_hashes})")
-        self.num_hashes = num_hashes
-        self.bands = bands
-        self.rows = num_hashes // bands
-        # One dictionary per band: bucket label -> list of recipe ids
-        self.tables = [{} for _ in range(bands)]
-
-    def _band_keys(self, sig):
-        r = self.rows
-        # .tobytes() turns the r numbers of a band into one hashable label
-        return [sig[i * r:(i + 1) * r].tobytes() for i in range(self.bands)]
-
-    def add(self, item_id, sig):
-        if (sig == PRIME).all():
-            return  # empty set: skip, otherwise all empty sets share one bucket
-        for table, key in zip(self.tables, self._band_keys(sig)):
-            table.setdefault(key, []).append(item_id)
-
-    def candidates(self, sig):
-        """Ids that share at least one bucket with this signature."""
-        found = set()
-        for table, key in zip(self.tables, self._band_keys(sig)):
-            found.update(table.get(key, ()))
-        return found
+def test_threshold_formula():
+    assert threshold(32, 4) == pytest.approx(0.4204, abs=1e-3)
 
 
-def build_index(signatures, num_hashes=DEFAULT_NUM_HASHES, bands=DEFAULT_BANDS):
-    """signatures: {recipe_id: signature}  ->  LSHIndex"""
-    index = LSHIndex(num_hashes, bands)
-    for rid, sig in signatures.items():
-        index.add(rid, sig)
-    return index
+def test_valid_band_choices():
+    choices = valid_band_choices(128)
+    assert (32, 4) in choices and (16, 8) in choices
+    assert all(b * r == 128 for b, r in choices)
 
 
-def lsh_nearest(query, recipes, index, hasher, k=10):
-    """Approximate top-k: only candidates are scored, using the EXACT Jaccard.
+def test_identical_sets_are_candidates():
+    h = MinHasher(128)
+    idx = LSHIndex(128, 32)
+    sig = h.signature({"egg", "milk", "flour"})
+    idx.add("a", sig)
+    assert "a" in idx.candidates(sig)
 
-    Same output format as nearest_recipes() in jaccard_brute.py:
-    [(recipe_id, name, score), ...] best first.
-    """
-    query = frozenset(query)
-    cands = index.candidates(hasher.signature(query))
-    scored = [(rid, recipes[rid][0], jaccard(query, recipes[rid][1])) for rid in cands]
-    scored.sort(key=lambda t: t[2], reverse=True)
-    return scored[:k]
+
+def test_disjoint_sets_are_not_candidates():
+    h = MinHasher(128)
+    idx = LSHIndex(128, 32)
+    idx.add("a", h.signature({"egg", "milk", "flour"}))
+    assert "a" not in idx.candidates(h.signature({"beef", "salt", "onion"}))
+
+
+def test_very_similar_pair_is_found():
+    # J = 0.8: theory says P(candidate) is about 99.99999%
+    a, b = pair(0.8)
+    h = MinHasher(128, seed=3)
+    idx = LSHIndex(128, 32)
+    idx.add("a", h.signature(a))
+    assert "a" in idx.candidates(h.signature(b))
+
+
+def test_empty_set_is_skipped():
+    h = MinHasher(128)
+    idx = LSHIndex(128, 32)
+    idx.add("empty", h.signature(set()))
+    assert idx.candidates(h.signature(set())) == set()
+
+
+def test_empirical_matches_theory():
+    # J = 0.5, 32 bands x 4 rows: theory is about 0.873
+    a, b = pair(0.5)
+    trials, hits = 400, 0
+    for seed in range(trials):
+        h = MinHasher(128, seed=seed)
+        idx = LSHIndex(128, 32)
+        idx.add("a", h.signature(a))
+        hits += "a" in idx.candidates(h.signature(b))
+    assert abs(hits / trials - candidate_probability(0.5, 32, 4)) < 0.07
+
+
+def test_lsh_nearest_matches_brute_force_on_small_example():
+    recipes = {
+        1: ("omelet", frozenset({"egg", "milk", "cheese"})),
+        2: ("bread", frozenset({"flour", "water", "yeast"})),
+        3: ("pancakes", frozenset({"flour", "egg", "milk"})),
+        4: ("stew", frozenset({"beef", "onion", "carrot"})),
+    }
+    h = MinHasher(128)
+    index = build_index(build_signatures(recipes, h), 128, 32)
+    q = {"egg", "milk", "cheese"}
+    result = lsh_nearest(q, recipes, index, h, k=2)
+    assert result[0] == nearest_recipes(q, recipes, k=1)[0]
+    assert all(len(r) == 3 for r in result)

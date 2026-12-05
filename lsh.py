@@ -20,9 +20,10 @@ import numpy as np
 from jaccard_brute import jaccard
 from minhash import DEFAULT_NUM_HASHES, PRIME
 
-# Starting default: 32 bands x 4 rows = 128 hashes. experiment_lsh_params.py
-# shows the trade-off for other choices; change this if your results say so.
-DEFAULT_BANDS = 32
+# Chosen: 64 bands x 2 rows = 128 hashes (see experiment_lsh_params.py).
+# Fridge queries have few ingredients, so true matches have low Jaccard
+# similarity and we need a low threshold (about 0.12) to find them.
+DEFAULT_BANDS = 64
 
 
 def candidate_probability(s, bands, rows):
