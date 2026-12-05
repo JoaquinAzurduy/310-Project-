@@ -110,3 +110,55 @@ few percent of recipes, that is a large constant-factor win.
 slightly worse because it also builds the candidate set. Both are O(N) in the
 worst case. The index wins on typical queries, at the cost of Θ(N·L) memory
 and a one-time Θ(N·L) build.
+
+## Results (#28)
+
+`python experiment_brute_vs_index.py` times both methods on the real data
+(1K → 200K recipes) and on synthetic data (1K → 1M, see `synthetic.py`).
+Each number is the median of 5 repeats, over the same 20 fridges at every
+size. Full tables: `benchmarks/results/brute_vs_index_summary.md`; raw data:
+`benchmarks/results/*.csv`.
+
+Real data, time per query:
+
+| Recipes | Brute force | Index | Speedup | Index build |
+|---:|---:|---:|---:|---:|
+| 1,000 | 0.17 ms | 0.08 ms | 2.2× | 0.8 ms |
+| 10,000 | 1.7 ms | 0.8 ms | 2.1× | 6.6 ms |
+| 100,000 | 22 ms | 11 ms | 1.9× | 53 ms |
+| 200,000 | 35 ms | 27 ms | 1.3× | 98 ms |
+
+**Growth matches the prediction.** Fitting a line to log(time) vs log(N):
+
+| | Measured slope | Predicted |
+|---|---:|---:|
+| Brute force query | 1.04 (synthetic to 1M: 1.05) | 1 (Θ(N)) |
+| Index query | 1.11 (synthetic: 1.05) | 1 (O(N·Σp_f)) |
+| Index build | 0.91 (synthetic: 0.91) | 1 (Θ(N·L)) |
+
+Brute force costs about 165–235 ns per recipe at every size, which is what
+Θ(N) means in practice.
+
+**The speedup is smaller than the simple prediction.** For our fridges the
+index reads posting lists covering Σ p_f = 18.5% of N, which suggests
+1 / 0.185 ≈ 5.4× less work. We measure about 2×, for two reasons:
+
+1. Both methods fully score every candidate. About 17% of recipes contain a
+   fridge item, and brute force scores exactly the same ones. The index only
+   saves the cheap overlap check on the other 83%, so the shared scoring cost
+   caps the gain.
+2. Brute force reads recipes in memory order; the index jumps to candidate
+   recipes in random order. Random access gets more expensive once the data
+   no longer fits in the CPU cache, which is why the speedup shrinks to 1.3×
+   at 200K and the index slope is a bit above 1.
+
+**The build pays off quickly:** building the index costs about as much as
+4–12 brute-force queries, so for any app that answers more than a handful
+of queries the index wins.
+
+**Lesson from measuring:** our first runs showed brute force growing faster
+than linear (about 200 → 480 ns per recipe). The cause was memory layout,
+not the algorithm: the test databases were random picks scattered across the
+full dataset, and every recipe kept its own copy of each ingredient name.
+Copying each test database compactly and sharing one string per name
+(`sys.intern` in `normalize.py`) fixed it.

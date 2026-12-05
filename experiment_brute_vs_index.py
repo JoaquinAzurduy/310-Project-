@@ -1,0 +1,119 @@
+"""Experiment for issue #28: brute force vs inverted index runtime.
+
+1. Real data, 1K -> 200K recipes   -> benchmarks/results/brute_vs_index.csv
+2. Fake data (#25), 1K -> 1M        -> benchmarks/results/brute_vs_index_synthetic.csv
+3. Compare with the predicted complexity (docs/pseudocode/track_a.md):
+     brute force query   Theta(N)            -> log-log slope ~ 1
+     index query         O(N * sum of p_f)   -> slope ~ 1, lower by ~ 1 / sum(p_f)
+     index build         Theta(N * L)        -> slope ~ 1
+   The comparison is printed and saved to benchmarks/results/brute_vs_index_summary.md
+
+Run:  python experiment_brute_vs_index.py            (about 2 minutes)
+      python experiment_brute_vs_index.py --quick    (fewer sizes and repeats)
+"""
+import argparse
+import os
+import statistics
+
+import numpy as np
+
+from benchmark import (DEFAULT_SIZES, RESULTS_DIR, TRACK_A_METHODS,
+                       make_queries, run_benchmark)
+from data_loader import load_recipes
+from inverted_index import InvertedIndex
+from synthetic import make_synthetic
+
+SYNTHETIC_SIZES = DEFAULT_SIZES + [500_000, 1_000_000]
+N_QUERIES = 20
+
+
+def loglog_slope(rows, method, column):
+    """Slope of log(time) vs log(N): 1 means linear, 2 quadratic, 0 constant."""
+    points = [(r["n_recipes"], r[column]) for r in rows if r["method"] == method]
+    x = np.log10([n for n, _t in points])
+    y = np.log10([t for _n, t in points])
+    return float(np.polyfit(x, y, 1)[0])
+
+
+def index_work(recipes, queries):
+    """How much of the database the index reads, as fractions of N.
+
+    entries:    sum over fridge items of |P_f| / N  (= sum of p_f)
+    candidates: recipes that contain at least one fridge item / N
+    """
+    index = InvertedIndex(recipes)
+    n = len(recipes)
+    entries = [sum(len(index.postings.get(f, ())) for f in q) / n for q in queries]
+    candidates = [len(index.candidates(q)) / n for q in queries]
+    return statistics.mean(entries), statistics.mean(candidates)
+
+
+def summarize(title, rows, recipes):
+    """Markdown summary: per-size table, slopes, and predicted vs measured speedup."""
+    by_size = {}
+    for r in rows:
+        by_size.setdefault(r["n_recipes"], {})[r["method"]] = r
+    queries = make_queries(recipes, N_QUERIES)
+    entries, candidates = index_work(recipes, queries)
+
+    lines = [f"## {title}", "",
+             "| Recipes | Brute force (ms) | Index (ms) | Speedup | Brute ns per recipe "
+             "| Index build (ms) | Queries to pay off the build |",
+             "|---:|---:|---:|---:|---:|---:|---:|"]
+    for n in sorted(by_size):
+        brute, index = by_size[n]["brute_force"], by_size[n]["inverted_index"]
+        saved = brute["query_ms"] - index["query_ms"]
+        payoff = f"{index['build_ms'] / saved:,.0f}" if saved > 0 else "never"
+        lines.append(
+            f"| {n:,} | {brute['query_ms']:.3f} | {index['query_ms']:.3f} "
+            f"| {brute['query_ms'] / index['query_ms']:.1f}x "
+            f"| {brute['query_ms'] * 1e6 / n:.0f} | {index['build_ms']:.1f} | {payoff} |")
+
+    lines += ["",
+              "| Log-log slope (1 = linear) | Measured | Predicted |",
+              "|---|---:|---:|",
+              f"| Brute force query | {loglog_slope(rows, 'brute_force', 'query_ms'):.2f} | 1 |",
+              f"| Index query | {loglog_slope(rows, 'inverted_index', 'query_ms'):.2f} | 1 |",
+              f"| Index build | {loglog_slope(rows, 'inverted_index', 'build_ms'):.2f} | 1 |",
+              "",
+              f"Average over the {N_QUERIES} fridges, the index reads posting-list entries "
+              f"for **{entries:.1%}** of N (sum of p_f), and **{candidates:.1%}** of recipes "
+              f"are candidates. Predicted work ratio brute / index = 1 / {entries:.3f} "
+              f"= **{1 / entries:.1f}x**.", ""]
+    text = "\n".join(lines)
+    print("\n" + text)
+    return text
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--quick", action="store_true", help="fewer sizes and repeats")
+    args = parser.parse_args()
+    real_sizes = [1_000, 10_000, 100_000, 200_000] if args.quick else DEFAULT_SIZES
+    fake_sizes = [1_000, 10_000, 100_000, 1_000_000] if args.quick else SYNTHETIC_SIZES
+    repeats = 2 if args.quick else 5
+
+    print("Loading real recipes...")
+    real = load_recipes()
+    print(f"\n=== Real data ({len(real):,} recipes)")
+    real_rows = run_benchmark(TRACK_A_METHODS, real, real_sizes, repeats, N_QUERIES,
+                              os.path.join(RESULTS_DIR, "brute_vs_index.csv"))
+
+    print(f"\n=== Synthetic data ({max(fake_sizes):,} recipes)")
+    fake = make_synthetic(max(fake_sizes), real)
+    fake_rows = run_benchmark(TRACK_A_METHODS, fake, fake_sizes, max(2, repeats - 2), N_QUERIES,
+                              os.path.join(RESULTS_DIR, "brute_vs_index_synthetic.csv"))
+
+    summary = ["# Brute force vs inverted index (#28)", "",
+               "Time per query, median of the repeats. Generated by "
+               "`experiment_brute_vs_index.py`.", "",
+               summarize("Real data (Food.com)", real_rows, real),
+               summarize("Synthetic data (#25)", fake_rows, fake)]
+    path = os.path.join(RESULTS_DIR, "brute_vs_index_summary.md")
+    with open(path, "w") as f:
+        f.write("\n".join(summary))
+    print(f"Wrote {os.path.relpath(path)}")
+
+
+if __name__ == "__main__":
+    main()
