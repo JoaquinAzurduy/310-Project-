@@ -7,6 +7,8 @@ Two search methods return the same top 10:
 Run from the project root:
     python -m uvicorn api.server:app --port 8000
 Set DEMO_N to load fewer recipes (default: all of them).
+Recipes rated under MIN_RATING stars (default 3.5), or not rated at all, are left out
+when data/ has the ratings file (see api/demo_data.py). MIN_RATING=0 keeps every rated recipe.
 """
 import html
 import json
@@ -34,6 +36,7 @@ from api.indexed_search import IndexedSearch  # noqa: E402
 N = int(os.environ["DEMO_N"]) if os.environ.get("DEMO_N") else None
 K = 10
 MAX_FRIDGE = 6
+MIN_RATING = float(os.environ.get("MIN_RATING", "3.5"))
 
 app = FastAPI(title="What's in My Fridge? API")
 S = {"ready": False, "stage": "Starting", "error": None}
@@ -42,8 +45,8 @@ S = {"ready": False, "stage": "Starting", "error": None}
 def _build():
     try:
         t0 = time.perf_counter()
-        recipes, cleaner, stats = demo_data.load(N, progress=lambda m: S.update(stage=m))
-        S.update(recipes=recipes, cleaner=cleaner, stats=stats)
+        recipes, cleaner, stats, ratings = demo_data.load(N, progress=lambda m: S.update(stage=m), min_rating=MIN_RATING)
+        S.update(recipes=recipes, cleaner=cleaner, stats=stats, ratings=ratings or {})
         vocab = Counter(i for _, ings in recipes.values() for i in ings)
         S["vocab"] = sorted(vocab.items(), key=lambda kv: -kv[1])
         S["stage"] = "Building the ingredient index"
@@ -166,6 +169,11 @@ def _have(line, fridge):
     return False
 
 
+def _stars(rid):
+    stars, reviews = S["ratings"].get(rid, (None, 0))
+    return {"rating": round(stars, 2) if stars is not None else None, "reviews": reviews}
+
+
 def _summary(rid, fridge, extra):
     name, ings = S["recipes"][rid]
     f = set(fridge)
@@ -177,6 +185,7 @@ def _summary(rid, fridge, extra):
         "matched": sorted(ings & f), "missing": len(ings - f),
         "ready_in": ready, "tags": tags,
         "description": desc[:220] + ("…" if len(desc) > 220 else ""),
+        **_stars(rid),
     }
 
 
@@ -191,7 +200,9 @@ class SearchRequest(BaseModel):
 def status():
     out = {"ready": S["ready"], "stage": S["stage"], "error": S["error"], "max_fridge": MAX_FRIDGE}
     if S["ready"]:
-        out["recipes"] = len(S["recipes"])
+        st = S["stats"]
+        out.update(recipes=len(S["recipes"]), min_rating=st.get("min_rating"),
+                   ratings_loaded=st.get("ratings_source") is not None, ratings_note=st.get("ratings_note"))
     return out
 
 
@@ -243,14 +254,14 @@ def recipe(rid: int, have: str = Query("", description="comma-separated fridge i
     if row is None:
         name, ings = S["recipes"][rid]
         return {"id": rid, "name": name, "description": "", "servings": None, "serving_size": "",
-                "ready_in": None, "tags": [], "steps": [],
+                "ready_in": None, "tags": [], "steps": [], **_stars(rid),
                 "ingredients": [{"text": i, "have": i in fridge} for i in sorted(ings)]}
     lines = [_tidy(x) for x in _json_list(row["ingredients_raw"])] or sorted(S["recipes"][rid][1])
     ready, tags = _labels(row["tags"])
     return {
         "id": rid, "name": _tidy(row["name"]), "description": _tidy(row["description"] or ""),
         "servings": _servings(row["servings"]), "serving_size": _tidy(row["serving_size"] or ""),
-        "ready_in": ready, "tags": tags,
+        "ready_in": ready, "tags": tags, **_stars(rid),
         "ingredients": [{"text": line, "have": _have(line, fridge)} for line in lines if line],
         "steps": [s for s in (_tidy(x) for x in _json_list(row["steps"])) if s],
     }

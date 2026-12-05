@@ -1,5 +1,5 @@
 import { foodComUrl, useRecipe } from "../api";
-import { CheckIcon, ClockIcon, ListIcon, Notice, Pill, PrinterIcon, Spinner, UsersIcon } from "./ui";
+import { CheckIcon, ClockIcon, ListIcon, Notice, Pill, PrinterIcon, Rating, Spinner, UsersIcon } from "./ui";
 
 /** The full recipe, shown in the page: ingredients (with what you already have) and steps. */
 export function RecipeDetail({ id, items, rank }: { id: number; items: string[]; rank: number }) {
@@ -24,6 +24,11 @@ export function RecipeDetail({ id, items, rank }: { id: number; items: string[];
             <h2 id="recipe-title" className="mt-1 text-2xl font-bold text-ink sm:text-3xl">
               {data.name}
             </h2>
+            {data.rating !== null && (
+              <div className="mt-2 text-sm">
+                <Rating rating={data.rating} reviews={data.reviews} size={18} />
+              </div>
+            )}
           </div>
           <button
             type="button"

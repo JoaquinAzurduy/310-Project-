@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { fmt, formatMs, useSearch, type Method, type RecipeSummary } from "../api";
 import { RecipeDetail } from "../components/RecipeDetail";
-import { BasketIcon, BoltIcon, ClockIcon, Notice, Spinner } from "../components/ui";
+import { BasketIcon, BoltIcon, ClockIcon, Notice, Rating, Spinner } from "../components/ui";
 
 type Props = {
   items: string[];
@@ -87,6 +87,11 @@ function ResultItem({ recipe, rank, active, onSelect }: { recipe: RecipeSummary;
           </span>
           <div className="min-w-0 flex-1">
             <p className="font-semibold leading-snug text-ink">{recipe.name}</p>
+            {recipe.rating !== null && (
+              <div className="mt-1 text-xs">
+                <Rating rating={recipe.rating} reviews={recipe.reviews} size={13} compact />
+              </div>
+            )}
             <p className="mt-1 text-sm text-muted">
               Uses <b className="font-semibold text-leaf-dark">{recipe.matched.join(", ")}</b>
             </p>

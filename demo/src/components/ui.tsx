@@ -59,7 +59,41 @@ export const BasketIcon = (p: IconProps) => (
   </svg>
 );
 
+export const StarIcon = (p: IconProps) => (
+  <svg {...base({ fill: "currentColor", stroke: "none", ...p })}>
+    <path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z" />
+  </svg>
+);
+
 /* ---- Building blocks ---- */
+/** Average star rating, e.g. "★★★★☆ 4.3 (27 reviews)". Five stars, filled to the rating. */
+export function Rating({ rating, reviews, size = 14, compact = false }: { rating: number | null; reviews: number; size?: number; compact?: boolean }) {
+  if (rating === null) return null;
+  const label = `Rated ${rating.toFixed(1)} out of 5 from ${reviews} ${reviews === 1 ? "review" : "reviews"}`;
+  return (
+    <span className="inline-flex items-center gap-1.5" role="img" aria-label={label}>
+      <span className="relative inline-flex" aria-hidden>
+        <span className="flex text-line">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <StarIcon key={i} width={size} height={size} />
+          ))}
+        </span>
+        <span className="absolute inset-y-0 left-0 flex overflow-hidden text-star" style={{ width: `${(rating / 5) * 100}%` }}>
+          {[0, 1, 2, 3, 4].map((i) => (
+            <StarIcon key={i} width={size} height={size} className="shrink-0" />
+          ))}
+        </span>
+      </span>
+      <span aria-hidden className="font-semibold text-ink tabular-nums">
+        {rating.toFixed(1)}
+      </span>
+      <span aria-hidden className="text-muted">
+        {compact ? `(${reviews})` : `(${reviews} ${reviews === 1 ? "review" : "reviews"})`}
+      </span>
+    </span>
+  );
+}
+
 export function Notice({ tone = "info", children }: { tone?: "info" | "warn" | "error"; children: ReactNode }) {
   const styles = {
     info: "bg-leaf-tint text-leaf-dark",

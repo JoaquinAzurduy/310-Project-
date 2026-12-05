@@ -2,7 +2,18 @@ import { useEffect, useState } from "react";
 
 export type Method = "brute" | "fast";
 
-export type Status = { ready: boolean; stage: string; error: string | null; max_fridge: number; recipes?: number };
+export type Status = {
+  ready: boolean;
+  stage: string;
+  error: string | null;
+  max_fridge: number;
+  recipes?: number;
+  min_rating?: number | null;
+  ratings_loaded?: boolean;
+  ratings_note?: string | null;
+};
+
+type Stars = { rating: number | null; reviews: number };
 
 export type RecipeSummary = {
   id: number;
@@ -13,7 +24,7 @@ export type RecipeSummary = {
   missing: number;
   ready_in: string | null;
   tags: string[];
-};
+} & Stars;
 
 export type SearchResponse = {
   fridge: string[];
@@ -34,7 +45,7 @@ export type RecipeDetail = {
   tags: string[];
   ingredients: { text: string; have: boolean }[];
   steps: string[];
-};
+} & Stars;
 
 async function request<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(path, {

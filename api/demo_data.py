@@ -7,6 +7,11 @@ stats about the cleaning.
 The full recipe text (quantities, steps, servings, tags) is too big to keep in
 memory for ~490K recipes, so the first run also copies it into
 data/recipe_details.sqlite, which the API reads one recipe at a time.
+
+Star ratings come from recipes.csv in Kaggle's "Food.com - Recipes and Reviews"
+dataset (columns RecipeId, AggregatedRating, ReviewCount). If data/ has neither
+recipes.csv nor archive.zip, the first run downloads recipes.csv.zip from Kaggle
+(api/kaggle_ratings.py) and caches the ratings in data/ratings_cache.json.
 """
 import csv
 import io
@@ -18,10 +23,17 @@ import zipfile
 from collections import Counter
 from pathlib import Path
 
+try:
+    from api import kaggle_ratings
+except ImportError:                       # run as a plain script from inside api/
+    import kaggle_ratings
+
 ROOT = Path(__file__).resolve().parents[1]
 DATA_CANDIDATES = [ROOT / "data" / "recipes_ingredients.csv.zip", ROOT / "data" / "recipes_ingredients.csv"]
 DETAILS_DB = ROOT / "data" / "recipe_details.sqlite"
 DETAIL_COLUMNS = ("description", "ingredients_raw", "steps", "servings", "serving_size", "tags")
+RATINGS_CANDIDATES = [ROOT / "data" / "recipes.csv", ROOT / "data" / "recipes.csv.zip", ROOT / "data" / "archive.zip"]
+RATINGS_CACHE = ROOT / "data" / "ratings_cache.json"
 
 # Words that describe preparation, not the ingredient itself.
 PREP_WORDS = {
@@ -83,16 +95,71 @@ class Cleaner:
         return CANONICAL.get(s, s)
 
 
-def _rows(path):
+def _rows(path, member=None):
+    """CSV rows from a .csv file or a .zip; `member` picks a file inside the zip by name."""
     csv.field_size_limit(10 ** 8)
     if path.suffix == ".zip":
         z = zipfile.ZipFile(path)
-        name = next(n for n in z.namelist() if n.endswith(".csv"))
+        names = z.namelist()
+        name = next((n for n in names if member and Path(n).name == member), None)             or next(n for n in names if n.endswith(".csv"))
         handle = io.TextIOWrapper(z.open(name), encoding="utf-8")
     else:
         handle = open(path, encoding="utf-8", newline="")
     with handle:
         yield from csv.DictReader(handle)
+
+
+def find_ratings():
+    """The ratings file, or None. RATINGS_FILE (environment variable) overrides the search."""
+    if os.environ.get("RATINGS_FILE"):
+        p = Path(os.environ["RATINGS_FILE"])
+        return p if p.exists() else None
+    return next((p for p in RATINGS_CANDIDATES if p.exists()), None)
+
+
+def load_ratings(progress=lambda msg: None):
+    """Returns ({recipe_id: (average stars, review count)}, file name, note).
+
+    Without a ratings file it downloads one from Kaggle (unless RATINGS_FILE is set or
+    KAGGLE_DOWNLOAD=0). If there is still none, returns (None, None, why).
+    """
+    path = find_ratings()
+    if path is None:
+        if os.environ.get("RATINGS_FILE"):
+            return None, None, f"RATINGS_FILE points to {os.environ['RATINGS_FILE']}, which doesn't exist."
+        if not kaggle_ratings.enabled():
+            return None, None, "Downloading star ratings from Kaggle is turned off (KAGGLE_DOWNLOAD=0)."
+        try:
+            path = kaggle_ratings.download(ROOT / "data", progress)
+        except RuntimeError as e:
+            return None, None, str(e)
+    tag = _source_tag(path)
+    try:
+        cache = json.loads(RATINGS_CACHE.read_text(encoding="utf-8"))
+        if cache.get("source") == tag:
+            return {int(k): (v[0], v[1]) for k, v in cache["ratings"].items()}, path.name, None
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    progress(f"Reading star ratings from {path.name} (first run only)")
+    ratings = {}
+    for row in _rows(path, member="recipes.csv"):
+        try:
+            rid = int(float(row["RecipeId"]))
+            stars = float(row["AggregatedRating"])
+        except (KeyError, ValueError, TypeError):
+            continue                                  # missing column, or "NA" for unrated
+        if stars != stars:                            # NaN
+            continue
+        try:
+            reviews = int(float(row.get("ReviewCount") or 0))
+        except ValueError:
+            reviews = 0
+        ratings[rid] = (stars, reviews)
+    if not ratings:
+        raise ValueError(f"{path.name} has no usable RecipeId and AggregatedRating columns. "
+                         "Use recipes.csv from Kaggle's 'Food.com - Recipes and Reviews'.")
+    RATINGS_CACHE.write_text(json.dumps({"source": tag, "ratings": ratings}), encoding="utf-8")
+    return ratings, path.name, None
 
 
 def find_data():
@@ -152,8 +219,12 @@ class _DetailsWriter:
         os.replace(self.tmp, DETAILS_DB)
 
 
-def load(n=None, progress=lambda msg: None):
-    """Returns (recipes, cleaner, stats) for the first n usable recipes (all when n is None)."""
+def load(n=None, progress=lambda msg: None, min_rating=None):
+    """Returns (recipes, cleaner, stats, ratings) for the first n usable recipes (all when n is None).
+
+    With a ratings file and min_rating set, keeps only recipes rated min_rating stars or more:
+    unrated recipes are dropped too. Without a ratings file, ratings is None and nothing is dropped.
+    """
     path = find_data()
     writer = None if _details_db_current(path) else _DetailsWriter(path)
     progress("Reading recipes" + (" and saving recipe details (first run only)" if writer else ""))
@@ -210,6 +281,15 @@ def load(n=None, progress=lambda msg: None):
             recipes[rid] = (name, frozenset(clean))
             sizes_after.append(len(clean))
 
+    ratings, ratings_source, ratings_note = load_ratings(progress)
+    rating_stats = {"ratings_source": ratings_source, "ratings_note": ratings_note, "min_rating": None}
+    if ratings is not None and min_rating is not None:
+        before = len(recipes)
+        unrated = sum(1 for rid in recipes if rid not in ratings)
+        recipes = {rid: v for rid, v in recipes.items() if rid in ratings and ratings[rid][0] >= min_rating}
+        rating_stats.update(min_rating=min_rating, before_rating_filter=before,
+                            unrated_removed=unrated, low_rated_removed=before - unrated - len(recipes))
+
     clean_counts = Counter(i for _, ings in recipes.values() for i in ings)
     top = clean_counts.most_common(15)
     hist = Counter(min(s, 15) for s in sizes_after)
@@ -219,7 +299,7 @@ def load(n=None, progress=lambda msg: None):
         "rows_requested": n,
         "parse_failures": parse_failures,
         "duplicate_ids": duplicate_ids,
-        "empty_recipes": empty + (len(raw) - len(recipes)),
+        "empty_recipes": empty + (len(raw) - rating_stats.get("before_rating_filter", len(recipes))),
         "distinct_before": len(raw_counts),
         "distinct_after": len(clean_counts),
         "singletons_before": sum(1 for c in raw_counts.values() if c == 1),
@@ -232,5 +312,6 @@ def load(n=None, progress=lambda msg: None):
         "examples": [{"raw": a, "clean": b, "count": c}
                      for (a, b), c in changed.most_common(200) if a != b][:10],
         "staples": sorted(STAPLES),
+        **rating_stats,
     }
-    return recipes, cleaner, stats
+    return recipes, cleaner, stats, ratings

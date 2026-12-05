@@ -19,9 +19,28 @@ build. At 488,815 it would need on the order of 100M keys, more memory than a la
 the fridge-subset work at query time instead. `test_indexed_search.py` checks it against
 brute force on 300 random fridges.
 
+## Star ratings
+
+Only recipes rated **3.5 stars or higher** are searched; unrated recipes are left out too.
+Ratings come from `recipes.csv` in Kaggle's
+[Food.com - Recipes and Reviews](https://www.kaggle.com/datasets/irkaal/foodcom-recipes-and-reviews)
+(columns `RecipeId`, `AggregatedRating`, `ReviewCount`), joined on recipe id.
+
+The API downloads it from Kaggle by itself on the first start (`api/kaggle_ratings.py`): it
+saves `data/recipes.csv.zip` (about 220 MB), reads the ratings once and caches them in
+`data/ratings_cache.json`, so later starts don't download or reparse anything. The dataset is
+public (CC0), so no Kaggle account is needed. If Kaggle ever asks for one, create an API token at
+kaggle.com → Settings → API and save it as `~/.kaggle/access_token` (a `kaggle.json` key or the
+`KAGGLE_API_TOKEN` / `KAGGLE_USERNAME` + `KAGGLE_KEY` variables work too).
+
+You can also put `recipes.csv`, or the whole `archive.zip` from the dataset page, in `data/`
+yourself. Set `KAGGLE_DOWNLOAD=0` to never download. If there are no ratings, the API searches
+every recipe and the page says why. Set `MIN_RATING` (environment variable) to change the
+cut-off, e.g. `MIN_RATING=4`.
+
 ## Run it
 
-1. Put `recipes_ingredients.csv.zip` (or the unzipped `.csv`) in `data/`.
+1. Put `recipes_ingredients.csv.zip` (or the unzipped `.csv`) in `data/`. The ratings download by themselves.
 2. From the project root, install the Python packages and start the API:
 
    ```

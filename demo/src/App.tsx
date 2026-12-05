@@ -89,7 +89,11 @@ export default function App() {
             </span>
             <span className="text-lg font-bold text-ink">What’s in My Fridge?</span>
           </a>
-          {ready && <span className="hidden text-sm text-muted sm:block">{fmt(status!.recipes ?? 0)} recipes</span>}
+          {ready && (
+            <span className="hidden text-sm text-muted sm:block">
+              {fmt(status!.recipes ?? 0)} {status!.min_rating ? `recipes rated ${status!.min_rating}★ and up` : "recipes"}
+            </span>
+          )}
         </div>
       </header>
 
@@ -114,6 +118,15 @@ export default function App() {
               </div>
             )}
             {!offline && status && !ready && !status.error && <Loading stage={status.stage} />}
+
+            {ready && !status!.ratings_loaded && (
+              <div className="mt-6">
+                <Notice tone="warn">
+                  Star ratings aren’t loaded, so recipes of every rating are included.{" "}
+                  {status!.ratings_note ?? "Restart the API to download them from Kaggle."}
+                </Notice>
+              </div>
+            )}
 
             {ready && (
               <div className="mt-6 space-y-3">
@@ -193,7 +206,7 @@ export default function App() {
       </main>
 
       <footer className="border-t border-line bg-white print:hidden">
-        <div className="mx-auto max-w-6xl px-5 py-5 text-sm text-muted">Recipes from Food.com. Results rank recipes by how many of your ingredients they use, then by fewest extra ingredients.</div>
+        <div className="mx-auto max-w-6xl px-5 py-5 text-sm text-muted">Recipes and ratings from Food.com{status?.min_rating ? `, rated ${status.min_rating} stars or higher` : ""}. Results rank recipes by how many of your ingredients they use, then by fewest extra ingredients.</div>
       </footer>
     </div>
   );
