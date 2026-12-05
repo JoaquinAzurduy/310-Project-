@@ -2,18 +2,26 @@
 
 Reads data/recipes_ingredients.csv.zip (or the unzipped .csv) and returns the
 project-wide recipe format {recipe_id: (name, frozenset_of_ingredients)} plus
-stats for the demo's data view.
+stats about the cleaning.
+
+The full recipe text (quantities, steps, servings, tags) is too big to keep in
+memory for ~490K recipes, so the first run also copies it into
+data/recipe_details.sqlite, which the API reads one recipe at a time.
 """
 import csv
 import io
 import json
+import os
 import re
+import sqlite3
 import zipfile
 from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA_CANDIDATES = [ROOT / "data" / "recipes_ingredients.csv.zip", ROOT / "data" / "recipes_ingredients.csv"]
+DETAILS_DB = ROOT / "data" / "recipe_details.sqlite"
+DETAIL_COLUMNS = ("description", "ingredients_raw", "steps", "servings", "serving_size", "tags")
 
 # Words that describe preparation, not the ingredient itself.
 PREP_WORDS = {
@@ -95,13 +103,65 @@ def find_data():
         "No dataset found. Put recipes_ingredients.csv.zip (or .csv) in the data/ folder.")
 
 
-def load(n=50_000, progress=lambda msg: None):
-    """Returns (recipes, cleaner, stats) for the first n usable recipes."""
+def _source_tag(path):
+    st = path.stat()
+    return f"{path.name}:{st.st_size}:{int(st.st_mtime)}"
+
+
+def _details_db_current(path):
+    if not DETAILS_DB.exists():
+        return False
+    try:
+        with sqlite3.connect(DETAILS_DB) as db:
+            row = db.execute("SELECT value FROM meta WHERE key = 'source'").fetchone()
+        return bool(row) and row[0] == _source_tag(path)
+    except sqlite3.Error:
+        return False
+
+
+class _DetailsWriter:
+    """Writes recipe text to a temporary database, swapped in only when complete."""
+
+    def __init__(self, path):
+        self.source = _source_tag(path)
+        self.tmp = DETAILS_DB.with_suffix(".sqlite.tmp")
+        self.tmp.unlink(missing_ok=True)
+        self.db = sqlite3.connect(self.tmp)
+        self.db.execute("PRAGMA journal_mode = OFF")
+        self.db.execute("PRAGMA synchronous = OFF")
+        cols = ", ".join(f"{c} TEXT" for c in DETAIL_COLUMNS)
+        self.db.execute(f"CREATE TABLE recipes (id INTEGER PRIMARY KEY, name TEXT, {cols})")
+        self.db.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
+        self.batch = []
+
+    def add(self, rid, name, row):
+        self.batch.append((rid, name, *(row.get(c, "") for c in DETAIL_COLUMNS)))
+        if len(self.batch) >= 5000:
+            self._flush()
+
+    def _flush(self):
+        marks = ", ".join("?" * (2 + len(DETAIL_COLUMNS)))
+        self.db.executemany(f"INSERT INTO recipes VALUES ({marks})", self.batch)
+        self.batch = []
+
+    def finish(self):
+        self._flush()
+        self.db.execute("INSERT INTO meta VALUES ('source', ?)", (self.source,))
+        self.db.commit()
+        self.db.close()
+        os.replace(self.tmp, DETAILS_DB)
+
+
+def load(n=None, progress=lambda msg: None):
+    """Returns (recipes, cleaner, stats) for the first n usable recipes (all when n is None)."""
     path = find_data()
-    progress(f"Reading {path.name}")
+    writer = None if _details_db_current(path) else _DetailsWriter(path)
+    progress("Reading recipes" + (" and saving recipe details (first run only)" if writer else ""))
     raw, seen = [], set()
     parse_failures = duplicate_ids = empty = 0
-    for row in _rows(path):
+    for count, row in enumerate(_rows(path), 1):
+        if count % 50_000 == 0:
+            progress(f"Reading recipes ({count:,} rows so far)")
         try:
             rid = int(row["id"])
             ings = json.loads(row["ingredients"])
@@ -115,9 +175,16 @@ def load(n=50_000, progress=lambda msg: None):
             empty += 1
             continue
         seen.add(rid)
-        raw.append((rid, row["name"].strip() or f"Recipe {rid}", ings))
-        if len(raw) == n:
+        name = row["name"].strip() or f"Recipe {rid}"
+        if writer:
+            writer.add(rid, name, row)
+        if n is None or len(raw) < n:
+            raw.append((rid, name, ings))
+        elif not writer:
             break
+    if writer:
+        progress("Saving recipe details")
+        writer.finish()
 
     progress("Cleaning ingredient names")
     raw_counts = Counter(i.strip().lower() for _, _, ings in raw for i in ings)

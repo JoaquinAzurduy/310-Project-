@@ -30,3 +30,9 @@ html {
     transition: none !important;
   }
 }
+
+@media print {
+  html {
+    background: white;
+  }
+}

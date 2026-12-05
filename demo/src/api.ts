@@ -1,72 +1,39 @@
 import { useEffect, useState } from "react";
 
-export type Recipe = {
+export type Method = "brute" | "fast";
+
+export type Status = { ready: boolean; stage: string; error: string | null; max_fridge: number; recipes?: number };
+
+export type RecipeSummary = {
   id: number;
   name: string;
-  score: number;
+  description: string;
   ingredients: string[];
   matched: string[];
   missing: number;
-  in_exact?: boolean;
-  covers?: string[];
+  ready_in: string | null;
+  tags: string[];
 };
 
-export type Status = { ready: boolean; stage: string; error: string | null; n: number; recipes?: number };
-
-export type MatchResponse = {
+export type SearchResponse = {
   fridge: string[];
   unknown: string[];
-  methods: { key: string; name: string; complexity: string; ms: number }[];
-  results: Recipe[];
-  identical: boolean;
-  touched?: number;
-  n?: number;
+  method: Method;
+  searched: number;
+  ms: number;
+  results: RecipeSummary[];
 };
 
-export type SimilarResponse = {
-  fridge: string[];
-  unknown: string[];
-  setting?: string;
-  bands?: number;
-  rows?: number;
-  threshold?: number;
-  candidates?: number;
-  n?: number;
-  recall?: number;
-  speedup?: number | null;
-  exact?: { ms: number; results: Recipe[] };
-  lsh?: { ms: number; results: Recipe[] };
-};
-
-export type CoverResponse = {
-  fridge: string[];
-  unknown: string[];
-  uncoverable?: string[];
-  candidates?: number;
-  n?: number;
-  greedy?: { ms: number; recipes: Recipe[] };
-  exact?: { ms: number; recipes: Recipe[]; subsets_checked: number; distinct_overlaps: number };
-};
-
-export type Stats = {
-  source: string;
-  recipes: number;
-  rows_requested: number;
-  parse_failures: number;
-  duplicate_ids: number;
-  empty_recipes: number;
-  distinct_before: number;
-  distinct_after: number;
-  singletons_before: number;
-  singletons_after: number;
-  staple_mentions_removed: number;
-  avg_ingredients_before: number;
-  avg_ingredients_after: number;
-  top_ingredients: { name: string; recipes: number; share: number }[];
-  size_histogram: { size: number; recipes: number }[];
-  examples: { raw: string; clean: string; count: number }[];
-  staples: string[];
-  builds: Record<string, number>;
+export type RecipeDetail = {
+  id: number;
+  name: string;
+  description: string;
+  servings: number | null;
+  serving_size: string;
+  ready_in: string | null;
+  tags: string[];
+  ingredients: { text: string; have: boolean }[];
+  steps: string[];
 };
 
 async function request<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
@@ -90,8 +57,8 @@ async function request<T>(path: string, body?: unknown, signal?: AbortSignal): P
 
 export const getJSON = <T,>(path: string, signal?: AbortSignal) => request<T>(path, undefined, signal);
 
-/** POSTs `body` to `path` whenever `key` changes (debounced), cancelling stale requests. */
-export function usePost<T>(path: string, body: unknown, key: string, enabled = true) {
+/** Runs `load` whenever `key` changes (debounced), cancelling stale requests. */
+function useRequest<T>(load: (signal: AbortSignal) => Promise<T>, key: string, enabled: boolean) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -106,7 +73,7 @@ export function usePost<T>(path: string, body: unknown, key: string, enabled = t
     const ctrl = new AbortController();
     setLoading(true);
     const timer = setTimeout(() => {
-      request<T>(path, body, ctrl.signal)
+      load(ctrl.signal)
         .then((d) => {
           setData(d);
           setError(null);
@@ -117,18 +84,29 @@ export function usePost<T>(path: string, body: unknown, key: string, enabled = t
         .finally(() => {
           if (!ctrl.signal.aborted) setLoading(false);
         });
-    }, 200);
+    }, 150);
     return () => {
       clearTimeout(timer);
       ctrl.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path, key, enabled]);
+  }, [key, enabled]);
 
   return { data, error, loading };
 }
 
+export const useSearch = (items: string[], method: Method) =>
+  useRequest<SearchResponse>((s) => request("/api/search", { items, method, k: 10 }, s), `${method}|${items.join("|")}`, items.length > 0);
+
+export const useRecipe = (id: number | null, items: string[]) =>
+  useRequest<RecipeDetail>(
+    (s) => getJSON(`/api/recipe/${id}?have=${encodeURIComponent(items.join(","))}`, s),
+    `${id}|${items.join("|")}`,
+    id !== null,
+  );
+
 export function formatMs(ms: number): string {
+  if (ms >= 1000) return `${(ms / 1000).toFixed(2)} s`;
   if (ms >= 100) return `${ms.toFixed(0)} ms`;
   if (ms >= 10) return `${ms.toFixed(1)} ms`;
   if (ms >= 1) return `${ms.toFixed(2)} ms`;
@@ -137,7 +115,7 @@ export function formatMs(ms: number): string {
 
 export const fmt = (n: number) => n.toLocaleString("en-US");
 
-/** Food.com recipe page. Food.com redirects any slug ending in -<id> to the right recipe. */
+/** Food.com recipe page, for the source credit. Food.com redirects any slug ending in -<id>. */
 export function foodComUrl(r: { id: number; name: string }): string {
   const slug = r.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "recipe";
   return `https://www.food.com/recipe/${slug}-${r.id}`;

@@ -1,38 +1,65 @@
-import type { ReactNode } from "react";
-import { foodComUrl, type Recipe } from "../api";
+import type { ReactNode, SVGProps } from "react";
 
-/** Recipe name linking to its Food.com page in a new tab. */
-export function RecipeLink({ recipe }: { recipe: Recipe }) {
-  return (
-    <a
-      href={foodComUrl(recipe)}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="group inline-flex items-baseline gap-1 font-semibold text-ink underline-offset-2 hover:text-leaf-dark hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-leaf"
-    >
-      {recipe.name}
-      <span aria-hidden className="text-xs text-muted group-hover:text-leaf-dark">
-        ↗
-      </span>
-      <span className="sr-only">(opens on Food.com in a new tab)</span>
-    </a>
-  );
-}
+/* ---- Icons (inline so the page has no icon dependency) ---- */
+type IconProps = SVGProps<SVGSVGElement>;
+const base = (p: IconProps) => ({
+  width: 20,
+  height: 20,
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 2,
+  strokeLinecap: "round" as const,
+  strokeLinejoin: "round" as const,
+  "aria-hidden": true,
+  ...p,
+});
+export const FridgeIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <rect x="5" y="2" width="14" height="20" rx="2.5" />
+    <path d="M5 10h14M9 5.5v2M9 13.5v3" />
+  </svg>
+);
+export const ClockIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7v5l3 2" />
+  </svg>
+);
+export const UsersIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <circle cx="9" cy="8" r="3.5" />
+    <path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6.5 6.5 0 0 0-4-6" />
+  </svg>
+);
+export const CheckIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="m5 12.5 4.5 4.5L19 7.5" />
+  </svg>
+);
+export const PrinterIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M7 9V3h10v6M7 17H4.5A1.5 1.5 0 0 1 3 15.5v-5A1.5 1.5 0 0 1 4.5 9h15a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5H17" />
+    <rect x="7" y="14" width="10" height="7" rx="1" />
+  </svg>
+);
+export const BoltIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M13 2 4 14h7l-1 8 9-12h-7z" />
+  </svg>
+);
+export const ListIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" />
+  </svg>
+);
+export const BasketIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M3 10h18l-1.8 9.2a1.5 1.5 0 0 1-1.5 1.3H6.3a1.5 1.5 0 0 1-1.5-1.3zM8 10l3-6M16 10l-3-6" />
+  </svg>
+);
 
-export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <section className={`rounded-2xl border border-line bg-white p-5 shadow-sm ${className}`}>{children}</section>;
-}
-
-export function Stat({ label, value, sub, accent = false }: { label: string; value: ReactNode; sub?: ReactNode; accent?: boolean }) {
-  return (
-    <div className="rounded-xl bg-leaf-tint px-4 py-3">
-      <div className="text-xs font-semibold tracking-wide text-muted uppercase">{label}</div>
-      <div className={`mt-1 text-2xl font-bold tabular-nums ${accent ? "text-tomato" : "text-leaf-dark"}`}>{value}</div>
-      {sub && <div className="mt-0.5 text-sm text-muted">{sub}</div>}
-    </div>
-  );
-}
-
+/* ---- Building blocks ---- */
 export function Notice({ tone = "info", children }: { tone?: "info" | "warn" | "error"; children: ReactNode }) {
   const styles = {
     info: "bg-leaf-tint text-leaf-dark",
@@ -46,49 +73,6 @@ export function Notice({ tone = "info", children }: { tone?: "info" | "warn" | "
   );
 }
 
-export function SectionTitle({ children, hint }: { children: ReactNode; hint?: ReactNode }) {
-  return (
-    <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-      <h3 className="text-lg font-bold text-leaf-dark">{children}</h3>
-      {hint && <span className="text-sm text-muted">{hint}</span>}
-    </div>
-  );
-}
-
-/** One recipe row: fridge items it uses in green, the rest grey. */
-export function RecipeRow({ recipe, rank, badge, muted = false }: { recipe: Recipe; rank: number; badge?: ReactNode; muted?: boolean }) {
-  const matched = new Set(recipe.matched);
-  const shown = recipe.ingredients.slice(0, 8);
-  const hidden = recipe.ingredients.length - shown.length;
-  return (
-    <li className={`flex gap-3 border-b border-line py-3 last:border-0 ${muted ? "opacity-60" : ""}`}>
-      <span className="w-6 shrink-0 pt-0.5 text-right text-sm font-semibold text-muted tabular-nums">{rank}</span>
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-baseline gap-x-2">
-          <RecipeLink recipe={recipe} />
-          <span className="text-xs text-muted">#{recipe.id}</span>
-          {badge}
-        </div>
-        <div className="mt-1.5 flex flex-wrap gap-1">
-          {shown.map((ing) => (
-            <span
-              key={ing}
-              className={`rounded-full px-2 py-0.5 text-xs ${matched.has(ing) ? "bg-leaf font-semibold text-white" : "bg-neutral-100 text-muted"}`}
-            >
-              {ing}
-            </span>
-          ))}
-          {hidden > 0 && <span className="px-1 text-xs text-muted">+{hidden} more</span>}
-        </div>
-      </div>
-      <div className="shrink-0 text-right">
-        <div className="text-sm font-bold text-leaf-dark tabular-nums">{recipe.matched.length} used</div>
-        <div className="text-xs text-muted">{recipe.missing} to buy</div>
-      </div>
-    </li>
-  );
-}
-
 export function Spinner({ label }: { label: string }) {
   return (
     <div role="status" className="flex items-center gap-3 py-8 text-muted">
@@ -98,10 +82,14 @@ export function Spinner({ label }: { label: string }) {
   );
 }
 
-export function EmptyFridge({ what }: { what: string }) {
+export function Pill({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "leaf" }) {
   return (
-    <div className="rounded-2xl border border-dashed border-line bg-white px-6 py-12 text-center text-muted">
-      Add ingredients above, or pick an example fridge, to {what}.
-    </div>
+    <span
+      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ${
+        tone === "leaf" ? "bg-leaf-tint text-leaf-dark" : "bg-neutral-100 text-muted"
+      }`}
+    >
+      {children}
+    </span>
   );
 }

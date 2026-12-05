@@ -1,14 +1,23 @@
 # What's in My Fridge? — demo
 
-A React page on top of a small Python API that runs the team's real code
-(`combination_index.py`, `jaccard_brute.py`, `minhash_lsh.py`) on Food.com recipes.
+A customer-facing recipe finder: type what's in your fridge, get the recipes that use the
+most of it, and read the best match (ingredients, method, servings) right in the page, with
+a print button. It searches every Food.com recipe in the dataset (488,815 after removing
+duplicates and rows that fail to parse).
 
-| Tab | Owner | What it shows |
-|---|---|---|
-| Exact match | Joaquin | Brute force vs inverted index vs combination index: query times and the top 10 |
-| Similar recipes | Rohan | Exact Jaccard vs MinHash + LSH for four band settings: speedup, candidates, recall@10 |
-| Use up my fridge | Sarah | Greedy vs exact set cover for up to 8 fridge items |
-| The data | Henry | What cleaning does: distinct ingredients, staples removed, top ingredients, build times |
+Two tabs return exactly the same top 10, so the page doubles as the brute force vs index
+comparison:
+
+| Tab | Method | Code | Query time (all recipes) |
+|---|---|---|---|
+| Standard search | Brute force: score every recipe, O(n · m) | `combination_index.brute_force` | ~200 ms |
+| Fast search | Inverted index with posting lists sorted by rank | `api/indexed_search.py` | ~0.1–0.3 ms |
+
+Why not the combination index? At 50,000 recipes it already needs 10.2M keys and 24 s to
+build. At 488,815 it would need on the order of 100M keys, more memory than a laptop has.
+`IndexedSearch` keeps one posting list per ingredient (about 3.4M entries in total) and does
+the fridge-subset work at query time instead. `test_indexed_search.py` checks it against
+brute force on 300 random fridges.
 
 ## Run it
 
@@ -20,8 +29,9 @@ A React page on top of a small Python API that runs the team's real code
    python -m uvicorn api.server:app --port 8000
    ```
 
-   It loads the first 50,000 recipes and builds every index, which takes about 45 seconds.
-   Set `DEMO_N=100000` (environment variable) to load more; the build takes longer and uses more memory.
+   It loads every recipe, which takes about 30 seconds and 1 GB of memory. The first start
+   also copies the full recipe text into `data/recipe_details.sqlite` (about 900 MB), which
+   adds roughly 30 seconds once. Set `DEMO_N=50000` (environment variable) to load fewer recipes.
 
 3. In a second terminal, start the page:
 
@@ -31,12 +41,15 @@ A React page on top of a small Python API that runs the team's real code
    npm run dev
    ```
 
-4. Open http://localhost:5173. The page waits until the API has finished building.
+4. Open http://localhost:5173. The page waits until the API has finished loading.
+   A search is kept in the address bar (`?items=egg,milk,cheese&mode=standard`), so it can be
+   bookmarked or shared.
 
 ## Notes
 
-- The API code is in `api/`: `demo_data.py` loads and cleans the recipes, `server.py` serves the four tabs.
-- The inverted index in `api/server.py` is a stand-in; swap in Joaquin's `inverted_index.py` once it is merged.
-- The set cover code in `api/server.py` is a first version for the demo; replace it with Sarah's when it is ready.
-- Exact Jaccard (`jaccard_brute.py`) doesn't break ties by recipe id, so recipes tied on score can appear in a
-  different order than in the LSH list.
+- `api/demo_data.py` loads and cleans the recipes, `api/indexed_search.py` is the fast index,
+  and `api/server.py` serves the page.
+- Results ignore pantry staples (salt, pepper, oil, butter, sugar, flour, ...), so a recipe can
+  show "Just pantry staples to add".
+- The dataset's cleaned ingredient lists drop some items (most often eggs), so a few recipes that
+  use an ingredient don't match it. The recipe view ticks ingredients from the full original text.
