@@ -10,6 +10,33 @@ Given 3-4 ingredients in your fridge, find the recipes that match best. We compa
 - Jaccard brute force vs MinHash/LSH
 - exact vs greedy set cover (meal planning)
 
-Data: Food.com recipes dataset (Kaggle). Put it in `data/`, it's not committed.
+Data: Food.com recipes dataset (Kaggle). The full file goes in `data/` and is not committed; a 1K-recipe sample is in `data/sample/`. Download steps: [data/README.md](data/README.md).
 
 Tasks and deadlines are in the Issues and Milestones tabs.
+
+## Setup
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+pytest
+```
+
+## Track A: exact matching (Joaquin)
+
+| File | What it does |
+|---|---|
+| `data_loader.py` | `load_recipes()` returns `{id: (name, frozenset_of_ingredients)}` with normalized names. Uses the full dataset if present, otherwise the 1K sample |
+| `normalize.py` | Ingredient normalization. Run fridge input through `normalize_ingredients()` too |
+| `scoring.py` | Three definitions of "best": `most_used`, `fewest_missing`, `weighted` |
+| `brute_force.py` | `top_k_brute(fridge, recipes, k, score)`: scans every recipe |
+| `inverted_index.py` | `InvertedIndex(recipes).top_k(fridge, k, score)`: scans only recipes that contain a fridge item |
+
+Try it:
+
+```bash
+python inverted_index.py chicken rice broccoli
+```
+
+Pseudocode, complexity, and why the index beats brute force: [docs/pseudocode/track_a.md](docs/pseudocode/track_a.md).

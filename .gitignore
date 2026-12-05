@@ -2,4 +2,9 @@ __pycache__/
 .venv/
 node_modules/
 .DS_Store
-data/
+.pytest_cache/
+
+# The full dataset is not committed; the README and the 1K sample are.
+data/*
+!data/README.md
+!data/sample/
