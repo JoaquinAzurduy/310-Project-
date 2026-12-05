@@ -31,8 +31,9 @@ METHODS = {
     "brute_force": ("Brute force", "#257de0"),
     "inverted_index": ("Inverted index", "#f47230"),
     "lsh": ("MinHash LSH", "#00b894"),
+    "jaccard_brute": ("Jaccard brute force", "#f2a600"),
 }
-EXTRA_COLORS = ["#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+EXTRA_COLORS = ["#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
 TEXT, TEXT_2, GRID, AXIS, REFERENCE = "#191919", "#666666", "#ebebeb", "#cccccc", "#9a9a9a"
 
 TRACK_A_FIGURES = [
@@ -56,6 +57,7 @@ def read_rows(paths):
 
 
 def style(method, order):
+    """(short name, color) for a method; color follows the method, never its position."""
     if method in METHODS:
         return METHODS[method]
     extra = [m for m in order if m not in METHODS]
@@ -75,6 +77,8 @@ def ms_label(ms, _pos=None):
 
 
 def short_ms(ms):
+    if ms >= 1000:
+        return f"{ms / 1000:.1f} s"
     return f"{ms:.0f} ms" if ms >= 10 else f"{ms:.1f} ms" if ms >= 1 else f"{ms:.2f} ms"
 
 
@@ -97,13 +101,12 @@ def setup_axes(ax, title):
         ax.spines[side].set_color(AXIS)
 
 
-def slope_one(ax, xs, y_start, label_text):
-    """Dashed reference line of slope 1 starting at (xs[0], y_start)."""
+def slope_one(ax, xs, y_start):
+    """Dashed reference line of slope 1 from (xs[0], y_start); returns its end label."""
     x0, x1 = xs[0], xs[-1]
-    ax.plot([x0, x1], [y_start, y_start * x1 / x0], linestyle=(0, (4, 3)),
-            color=REFERENCE, linewidth=1.2, zorder=1)
-    ax.annotate(label_text, (x1, y_start * x1 / x0), xytext=(6, 0), textcoords="offset points",
-                color=TEXT_2, fontsize=8, va="center")
+    y1 = y_start * x1 / x0
+    ax.plot([x0, x1], [y_start, y1], linestyle=(0, (4, 3)), color=REFERENCE, linewidth=1.2, zorder=1)
+    return (x1, y1, "linear growth (slope 1)", TEXT_2, 8)
 
 
 def draw_series(ax, rows, label, color, y_key, band=None):
@@ -117,19 +120,19 @@ def draw_series(ax, rows, label, color, y_key, band=None):
     return xs, ys
 
 
-def end_labels(ax, ends, min_gap=12):
-    """Name + last value at the end of each line, in text color, nudged apart
-    (at least min_gap points) so labels of close lines never overlap."""
+def end_labels(ax, ends, min_gap=11):
+    """Labels at the right end of lines, nudged apart (at least min_gap points)
+    so labels of close lines never overlap. ends: (x, y, text, color, size)."""
     ax.autoscale_view()
     to_points = 72 / ax.figure.dpi
-    ends = sorted((ax.transData.transform((x, y))[1] * to_points, x, y, text)
-                  for x, y, text in ends)
+    placed = sorted((ax.transData.transform((x, y))[1] * to_points, x, y, text, color, size)
+                    for x, y, text, color, size in ends)
     previous = None
-    for y_pt, x, y, text in ends:
+    for y_pt, x, y, text, color, size in placed:
         target = y_pt if previous is None else max(y_pt, previous + min_gap)
         previous = target
         ax.annotate(text, (x, y), xytext=(8, target - y_pt), textcoords="offset points",
-                    color=TEXT, fontsize=8.5, va="center")
+                    color=color, fontsize=size, va="center")
 
 
 def decade_ticks(ax, xs):
@@ -137,45 +140,46 @@ def decade_ticks(ax, xs):
     ax.set_xticks([t for t in (1e2, 1e3, 1e4, 1e5, 1e6, 1e7) if min(xs) * 0.99 <= t <= max(xs) * 1.01])
 
 
-def plot(paths, out, title):
+def panel(ax, by_method, methods, y_key, band, labels):
+    """Draw one chart; returns {method: (legend label, line handle)}."""
+    ends, all_x, first_y = [], [], []
+    for method in methods:
+        name, color = style(method, list(by_method))
+        xs, ys = draw_series(ax, by_method[method], labels.get(method, name), color, y_key, band)
+        ends.append((xs[-1], ys[-1], f"{name}  {short_ms(ys[-1])}", TEXT, 8.5))
+        all_x += xs
+        first_y.append(ys[0])
+    ends.append(slope_one(ax, sorted(set(all_x)), min(first_y) / 3))
+    end_labels(ax, ends)
+    decade_ticks(ax, all_x)
+
+
+def plot(paths, out, title, labels=None, note=None):
+    """Draw the figure.
+
+    labels: {method: legend label}, e.g. to add LSH's recall; end-of-line
+            labels keep the short name.
+    note:   an extra line under the subtitle.
+    """
+    labels = labels or {}
     by_method = read_rows(paths)
     order = list(by_method)
-    fig, (left, right) = plt.subplots(1, 2, figsize=(11, 4.8), dpi=200,
-                                      gridspec_kw={"width_ratios": [1.35, 1], "wspace": 0.55})
+    fig, (left, right) = plt.subplots(1, 2, figsize=(11, 5.0), dpi=200,
+                                      gridspec_kw={"width_ratios": [1.35, 1], "wspace": 0.5})
     fig.patch.set_facecolor("white")
-    fig.subplots_adjust(left=0.07, right=0.88, top=0.78, bottom=0.13)  # fixed before labels are placed
+    # Fixed before the end labels are placed (they are spaced in points).
+    # Top to bottom: title, subtitle, optional note, legend row, charts.
+    legend_top = 0.835 if note else 0.875
+    fig.subplots_adjust(left=0.07, right=0.88, top=legend_top - 0.115, bottom=0.12)
 
-    repeats = int(next(iter(by_method.values()))[0]["repeats"])
-    queries = int(next(iter(by_method.values()))[0]["n_queries"])
+    first = next(iter(by_method.values()))[0]
     setup_axes(left, "Time per search")
-    first_y, ends, all_x = [], [], []
-    for method in order:
-        label, color = style(method, order)
-        xs, ys = draw_series(left, by_method[method], label, color, "query_ms",
-                             band=("query_ms_min", "query_ms_max"))
-        first_y.append(ys[0])
-        ends.append((xs[-1], ys[-1], f"{label}  {short_ms(ys[-1])}"))
-        all_x += xs
-    slope_one(left, sorted(set(all_x)), min(first_y) / 3, "linear growth\n(slope 1)")
-    left.legend(frameon=False, fontsize=8.5, labelcolor=TEXT, loc="upper left")
-    end_labels(left, ends)
-    decade_ticks(left, all_x)
+    panel(left, by_method, order, "query_ms", ("query_ms_min", "query_ms_max"), labels)
 
     setup_axes(right, "One-time build cost")
     builders = [m for m in order if min(r["build_ms"] for r in by_method[m]) > 0.05]
-    ends, build_x, build_first = [], [], []
-    for method in builders:
-        label, color = style(method, order)
-        xs, ys = draw_series(right, by_method[method], label, color, "build_ms")
-        ends.append((xs[-1], ys[-1], f"{label}  {short_ms(ys[-1])}"))
-        build_x += xs
-        build_first.append(ys[0])
     if builders:
-        slope_one(right, sorted(set(build_x)), min(build_first) / 3, "linear growth\n(slope 1)")
-        if len(builders) > 1:
-            right.legend(frameon=False, fontsize=8.5, labelcolor=TEXT, loc="upper left")
-        end_labels(right, ends)
-        decade_ticks(right, build_x)
+        panel(right, by_method, builders, "build_ms", None, labels)
     else:
         right.text(0.5, 0.5, "No method builds anything", transform=right.transAxes,
                    ha="center", color=TEXT_2)
@@ -184,10 +188,19 @@ def plot(paths, out, title):
         lo, hi = ax.get_xlim()
         ax.set_xlim(lo, hi * 4.5)
 
+    # One legend for both charts, in a row above them (a method has one color everywhere).
+    handles, names = left.get_legend_handles_labels()
+    if len(handles) > 1:
+        fig.legend(handles, names, loc="upper left", bbox_to_anchor=(0.065, legend_top),
+                   ncol=len(handles), frameon=False, fontsize=8.5, labelcolor=TEXT,
+                   handlelength=2.2, columnspacing=1.6)
+
     fig.text(0.07, 0.955, title, ha="left", fontsize=13, color=TEXT, fontweight="bold")
-    fig.text(0.07, 0.905, f"Median of {repeats} repeats, {queries} fridges per repeat. "
-             "Shaded band: fastest to slowest repeat. Both axes are logarithmic.",
+    fig.text(0.07, 0.91, f"Median of {int(first['repeats'])} repeats, {int(first['n_queries'])} "
+             "fridges per repeat. Shaded band: fastest to slowest repeat. Both axes are logarithmic.",
              color=TEXT_2, fontsize=9)
+    if note:
+        fig.text(0.07, 0.872, note, color=TEXT_2, fontsize=9)
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     fig.savefig(out, bbox_inches="tight", facecolor="white")
     plt.close(fig)
