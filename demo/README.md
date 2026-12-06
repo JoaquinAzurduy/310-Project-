@@ -5,13 +5,29 @@ most of it, and read the best match (ingredients, method, servings) right in the
 a print button. It searches the Food.com recipes rated 3.5 stars or higher: 238,855 of the
 488,815 in the dataset after removing duplicates and rows that fail to parse.
 
-Two tabs return exactly the same top 10, so the page doubles as the brute force vs index
-comparison:
+The page runs every search method in the project on the same recipes, grouped by the question
+each one answers, and shows how long each took. Times are for egg, milk and cheese on all
+238,855 recipes:
 
-| Tab | Method | Code | Query time (all recipes) |
-|---|---|---|---|
-| Standard search | Brute force: score every recipe, O(n · m) | `brute_force.top_k_brute` (Track A) | ~100–150 ms |
-| Fast search | Track A's inverted index, posting lists sorted by rank so it stops early | `ranked_index.RankedIndex` | ~0.5–1 ms |
+| Section | Tab | Method | Code (owner) | Time |
+|---|---|---|---|---|
+| Use my ingredients | Standard search | Brute force: score every recipe, O(n · m) | `brute_force.top_k_brute` (Joaquin) | ~125 ms |
+| | Indexed search | Inverted index: score only recipes that share an item | `inverted_index.InvertedIndex` (Joaquin) | ~40 ms |
+| | Fast search | Ranked index: sorted posting lists, stops at k | `ranked_index.RankedIndex` (Henry) | ~0.5 ms |
+| Closest matches | Exact similarity | Brute-force Jaccard | `jaccard_brute.nearest_recipes` (Rohan) | ~290 ms |
+| | Quick similarity | MinHash signatures + LSH buckets (64 bands × 2 rows), exact re-score of candidates | `minhash.py`, `lsh.py` (Rohan) | ~45 ms |
+| Use up my fridge | Greedy / Exact | Set cover | `set_cover.py` (Sarah) | coming soon |
+
+The three "Use my ingredients" tabs return exactly the same top k. Quick similarity shows how
+many of the exact top k it found (counted by score, so ties don't count against it).
+
+- **Quick similarity** needs `lsh.py` from Rohan's `rohan/b3-lsh` branch. Until it is merged the
+  tab says "Not in the project yet". The API builds the signatures and buckets in the background
+  after the recipes load (about a minute more, and about 1 GB more memory: roughly 2 GB in all).
+- **Use up my fridge** shows "Coming soon" until `set_cover.py` is in the project root with
+  `greedy_cover(fridge, recipes)` and/or `exact_cover(fridge, recipes)`. Each takes the fridge as a
+  set of ingredient names and the recipes as `{id: (name, frozenset)}`, and returns a list of recipe
+  ids. If the functions end up with other names, change `COVER_FUNCS` in `api/server.py`.
 
 Standard search is Joaquin's Track A brute force (`brute_force.py`, `scoring.py`) with the
 `most_used` score. Fast search is `ranked_index.py`, which extends his `InvertedIndex`: the
@@ -105,8 +121,8 @@ the repo owner: Settings → Pages → Deploy from a branch → `gh-pages`, `/ (
 
 ## Notes
 
-- `api/demo_data.py` loads and cleans the recipes, `ranked_index.py` is the fast index,
-  and `api/server.py` serves the page.
+- `api/demo_data.py` loads and cleans the recipes, `api/server.py` calls each team member's module unchanged
+  and serves the page.
 - Results ignore pantry staples (salt, pepper, oil, butter, sugar, flour, ...), so a recipe can
   show "Just pantry staples to add".
 - The dataset's cleaned ingredient lists drop some items (most often eggs), so a few recipes that

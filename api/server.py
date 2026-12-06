@@ -1,9 +1,17 @@
 """Demo API: finds recipes for what's in your fridge, on every Food.com recipe.
 
-Two search methods return the same top 10:
-  brute  - brute_force.top_k_brute (Joaquin, Track A): scores every recipe, O(n * m)
-  fast   - ranked_index.RankedIndex: Joaquin's inverted index with posting lists sorted
-           by rank, so it can stop early (docs/pseudocode/ranked_index.md)
+Every search method in the project, on the same recipes (method= in /api/search):
+
+Recipes that use the most of your fridge (all three return the same top k):
+  brute    - brute_force.top_k_brute (Joaquin, Track A): scores every recipe, O(n * m)
+  index    - inverted_index.InvertedIndex (Joaquin): scores only recipes that share an item
+  fast     - ranked_index.RankedIndex: the same index with posting lists sorted by rank,
+             so it can stop early (docs/pseudocode/ranked_index.md)
+Most similar recipes (Jaccard similarity):
+  jaccard  - jaccard_brute.nearest_recipes (Rohan): exact, scores every recipe
+  lsh      - lsh.lsh_nearest on minhash.MinHasher signatures (Rohan): approximate, scores
+             only the LSH candidates. Needs lsh.py (branch rohan/b3-lsh); hidden until then.
+Use up the whole fridge (set cover, Sarah): /api/cover, see SET COVER below.
 
 Run from the project root:
     python -m uvicorn api.server:app --port 8000
@@ -33,7 +41,26 @@ sys.path.insert(0, str(ROOT))
 from brute_force import top_k_brute  # noqa: E402
 
 from api import demo_data  # noqa: E402
+from inverted_index import InvertedIndex  # noqa: E402
+from jaccard_brute import nearest_recipes  # noqa: E402
+from minhash import MinHasher, build_signatures  # noqa: E402
 from ranked_index import RankedIndex  # noqa: E402
+
+try:  # Rohan's LSH banding (rohan/b3-lsh); the LSH option appears once it is merged.
+    import lsh  # noqa: E402
+except ImportError:
+    lsh = None
+
+# SET COVER (Sarah). When set_cover.py is in the project root, the "Use up my fridge" tab
+# calls it. Expected: greedy_cover(fridge, recipes) and, optionally, exact_cover(fridge, recipes),
+# both taking fridge = set of ingredient names and recipes = {id: (name, frozenset)}, and
+# returning a list of recipe ids whose ingredients together cover as much of the fridge as
+# possible. Change COVER_FUNCS below if the functions end up with other names.
+try:
+    import set_cover  # noqa: E402
+except ImportError:
+    set_cover = None
+COVER_FUNCS = {"greedy": "greedy_cover", "exact_cover": "exact_cover"}
 
 N = int(os.environ["DEMO_N"]) if os.environ.get("DEMO_N") else None
 K = 10
@@ -42,7 +69,8 @@ MAX_FRIDGE = 6
 MIN_RATING = float(os.environ.get("MIN_RATING", "3.5"))
 
 app = FastAPI(title="What's in My Fridge? API")
-S = {"ready": False, "stage": "Starting", "error": None}
+S = {"ready": False, "stage": "Starting", "error": None, "similar_stage": "Waiting for the recipes"}
+METHODS = ("brute", "index", "fast", "jaccard", "lsh")
 
 
 def _build():
@@ -59,6 +87,24 @@ def _build():
     except Exception as e:  # surface load errors in the UI instead of a dead server
         S.update(error=f"{type(e).__name__}: {e}", stage="Failed")
         raise
+    _build_similar()
+
+
+def _build_similar():
+    """MinHash signatures and LSH buckets, built after the main search is already usable."""
+    if lsh is None:
+        S["similar_stage"] = "lsh.py isn't in the project yet (branch rohan/b3-lsh)"
+        return
+    try:
+        recipes = S["recipes"]
+        S["similar_stage"] = f"Computing MinHash signatures for {len(recipes):,} recipes"
+        hasher = MinHasher()
+        sigs = build_signatures(recipes, hasher)
+        S["similar_stage"] = "Filling the LSH buckets"
+        index = lsh.build_index(sigs)
+        S.update(hasher=hasher, lsh=index, similar_stage="Ready")
+    except Exception as e:  # keep the rest of the demo running
+        S["similar_stage"] = f"Failed: {type(e).__name__}: {e}"
 
 
 @app.on_event("startup")
@@ -67,6 +113,11 @@ def _startup():
 
 
 # ---- Helpers ---------------------------------------------------------------
+def _exact_jaccard(fridge, k):
+    """Rohan's brute-force Jaccard, keeping only recipes that share an item."""
+    return [h for h in nearest_recipes(fridge, S["recipes"], k) if h[2] > 0]
+
+
 def _need_ready():
     if S["error"]:
         raise HTTPException(500, S["error"])
@@ -199,6 +250,11 @@ class SearchRequest(BaseModel):
     k: int = K
 
 
+class CoverRequest(BaseModel):
+    items: list[str]
+    method: str = "greedy"
+
+
 @app.get("/api/status")
 def status():
     out = {"ready": S["ready"], "stage": S["stage"], "error": S["error"], "max_fridge": MAX_FRIDGE, "max_k": MAX_K}
@@ -206,6 +262,9 @@ def status():
         st = S["stats"]
         out.update(recipes=len(S["recipes"]), min_rating=st.get("min_rating"),
                    ratings_loaded=st.get("ratings_source") is not None, ratings_note=st.get("ratings_note"))
+    out.update(lsh_available=lsh is not None, lsh_ready="lsh" in S, similar_stage=S["similar_stage"],
+               lsh_bands=getattr(S.get("lsh"), "bands", None), lsh_rows=getattr(S.get("lsh"), "rows", None),
+               cover_methods=[m for m, f in COVER_FUNCS.items() if set_cover is not None and hasattr(set_cover, f)])
     return out
 
 
@@ -232,19 +291,57 @@ def examples():
 @app.post("/api/search")
 def search(req: SearchRequest):
     _need_ready()
-    if req.method not in ("brute", "fast"):
-        raise HTTPException(400, "method must be 'brute' or 'fast'")
+    if req.method not in METHODS:
+        raise HTTPException(400, f"method must be one of {', '.join(METHODS)}")
+    if req.method == "lsh" and "lsh" not in S:
+        raise HTTPException(503, f"Quick similarity isn't ready: {S['similar_stage']}")
     fridge, unknown = _parse_fridge(req.items)
     k = max(1, min(req.k, MAX_K))
     out = {"fridge": fridge, "unknown": unknown, "method": req.method, "searched": len(S["recipes"])}
     if not fridge:
         return {**out, "ms": 0, "results": []}
+    f = frozenset(fridge)
     if req.method == "brute":
         ms, hits = _timed(lambda: top_k_brute(fridge, S["recipes"], k), 1)   # score_most_used
-    else:
+    elif req.method == "index":
+        # Joaquin's plain InvertedIndex.top_k on the same posting lists (RankedIndex extends it)
+        ms, hits = _timed(lambda: InvertedIndex.top_k(S["fast"], fridge, k), 3)
+        out["candidates"] = len(S["fast"].candidates(f))
+    elif req.method == "fast":
         ms, hits = _timed(lambda: S["fast"].top_k(fridge, k), 5)
+    elif req.method == "jaccard":
+        ms, hits = _timed(lambda: _exact_jaccard(f, k), 1)
+    else:
+        ms, hits = _timed(lambda: lsh.lsh_nearest(f, S["recipes"], S["lsh"], S["hasher"], k), 3)
+        out["candidates"] = len(S["lsh"].candidates(S["hasher"].signature(f)))
+        # Recall, counted by score so ties don't count against LSH: a result is right if it
+        # scores at least as high as the exact k-th best (not part of the timed search).
+        exact = _exact_jaccard(f, k)
+        if exact:
+            kth = exact[-1][2]
+            out["recall"] = {"found": sum(1 for h in hits if h[2] >= kth - 1e-12), "of": len(exact)}
     extra = _details([rid for rid, _, _ in hits])
-    return {**out, "ms": ms, "results": [_summary(rid, fridge, extra.get(rid)) for rid, _, _ in hits]}
+    results = [{**_summary(rid, fridge, extra.get(rid)), "score": round(score, 4)} for rid, _, score in hits]
+    return {**out, "ms": ms, "results": results}
+
+
+@app.post("/api/cover")
+def cover(req: CoverRequest):
+    """Fewest recipes that together use everything in the fridge (Sarah's set cover)."""
+    _need_ready()
+    name = COVER_FUNCS.get(req.method)
+    if set_cover is None or not name or not hasattr(set_cover, name):
+        raise HTTPException(501, "Set cover isn't in the project yet.")
+    fridge, unknown = _parse_fridge(req.items)
+    out = {"fridge": fridge, "unknown": unknown, "method": req.method, "searched": len(S["recipes"])}
+    if not fridge:
+        return {**out, "ms": 0, "results": [], "covered": []}
+    fn = getattr(set_cover, name)
+    ms, ids = _timed(lambda: list(fn(frozenset(fridge), S["recipes"])), 1)
+    ids = [rid for rid in ids if rid in S["recipes"]]
+    covered = sorted(set(fridge) & set().union(*(S["recipes"][rid][1] for rid in ids))) if ids else []
+    extra = _details(ids)
+    return {**out, "ms": ms, "covered": covered, "results": [_summary(rid, fridge, extra.get(rid)) for rid in ids]}
 
 
 @app.get("/api/recipe/{rid}")

@@ -1,34 +1,105 @@
 import { useEffect, useRef, useState } from "react";
-import { fmt, getJSON, type Method, type Status } from "./api";
+import { fmt, getJSON, type CoverMethod, type Method, type Status } from "./api";
 import { FridgeInput } from "./components/FridgeInput";
-import { BoltIcon, FridgeIcon, ListIcon, Notice } from "./components/ui";
+import { BasketIcon, BoltIcon, FridgeIcon, ListIcon, Notice } from "./components/ui";
+import { CoverView } from "./views/CoverView";
 import { SearchView } from "./views/SearchView";
 
 const TOP_CHOICES = [10, 20, 50, 100];
 
-const TABS: { key: Method; label: string; hint: string; about: string; Icon: typeof BoltIcon }[] = [
+type Mode = Method | CoverMethod;
+type Tab = { key: Mode; label: string; hint: string; about: string; Icon: typeof BoltIcon };
+type Group = { key: "match" | "similar" | "cover"; label: string; tabs: Tab[] };
+
+// Every search method in the project, grouped by the question it answers.
+const GROUPS: Group[] = [
   {
-    key: "brute",
-    label: "Standard search",
-    hint: "Checks every recipe",
-    about: "Standard search compares your ingredients with every recipe in the collection, one at a time (brute force).",
-    Icon: ListIcon,
+    key: "match",
+    label: "Use my ingredients",
+    tabs: [
+      {
+        key: "brute",
+        label: "Standard search",
+        hint: "Checks every recipe",
+        about: "Standard search compares your ingredients with every recipe in the collection, one at a time (brute force).",
+        Icon: ListIcon,
+      },
+      {
+        key: "index",
+        label: "Indexed search",
+        hint: "Looks up by ingredient",
+        about:
+          "Indexed search keeps, for every ingredient, the list of recipes that use it (an inverted index), and scores only the recipes on your ingredients’ lists. Same recipes as Standard search.",
+        Icon: BoltIcon,
+      },
+      {
+        key: "fast",
+        label: "Fast search",
+        hint: "Sorted index, stops early",
+        about:
+          "Fast search uses the same ingredient lists, sorted so the best recipes come first, and stops as soon as it has enough (a ranked index). Same recipes, much sooner.",
+        Icon: BoltIcon,
+      },
+    ],
   },
   {
-    key: "fast",
-    label: "Fast search",
-    hint: "Uses an ingredient index",
-    about:
-      "Fast search uses an ingredient index (an inverted index) to look only at recipes that contain your ingredients. It returns exactly the same recipes, much sooner.",
-    Icon: BoltIcon,
+    key: "similar",
+    label: "Closest matches",
+    tabs: [
+      {
+        key: "jaccard",
+        label: "Exact similarity",
+        hint: "Compares every recipe",
+        about:
+          "Ranks recipes by Jaccard similarity: shared ingredients divided by all the ingredients in your fridge and the recipe together, so recipes that need little else come first. Checks every recipe.",
+        Icon: ListIcon,
+      },
+      {
+        key: "lsh",
+        label: "Quick similarity",
+        hint: "MinHash + LSH",
+        about:
+          "Summarizes every recipe as a short MinHash signature and groups similar signatures into buckets (locality-sensitive hashing), then scores only the recipes in your fridge’s buckets. Much faster, but it can miss some of the exact results.",
+        Icon: BoltIcon,
+      },
+    ],
+  },
+  {
+    key: "cover",
+    label: "Use up my fridge",
+    tabs: [
+      {
+        key: "greedy",
+        label: "Greedy",
+        hint: "Best recipe each round",
+        about: "Picks the recipe that uses the most of your remaining ingredients, again and again, until everything is used (greedy set cover).",
+        Icon: BoltIcon,
+      },
+      {
+        key: "exact_cover",
+        label: "Exact",
+        hint: "Tries combinations",
+        about: "Tries combinations of recipes to find the true fewest that use everything (exact set cover). Slow for big fridges.",
+        Icon: BasketIcon,
+      },
+    ],
   },
 ];
+const ALL_TABS = GROUPS.flatMap((g) => g.tabs);
+const groupOf = (m: Mode) => GROUPS.find((g) => g.tabs.some((t) => t.key === m))!;
+const isCover = (m: Mode): m is CoverMethod => groupOf(m).key === "cover";
+
+function initialMode(): Mode {
+  const m = new URLSearchParams(location.search).get("mode");
+  if (m === "standard") return "brute"; // links made before the extra tabs
+  return ALL_TABS.find((t) => t.key === m)?.key ?? "fast";
+}
 
 export default function App() {
   const [status, setStatus] = useState<Status | null>(null);
   const [offline, setOffline] = useState(false);
   // The search lives in the address bar, so a search can be bookmarked or shared.
-  const [tab, setTab] = useState<Method>(() => (new URLSearchParams(location.search).get("mode") === "standard" ? "brute" : "fast"));
+  const [tab, setTab] = useState<Mode>(initialMode);
   const [top, setTop] = useState<number>(() => {
     const n = Number(new URLSearchParams(location.search).get("top"));
     return TOP_CHOICES.includes(n) ? n : 10;
@@ -49,7 +120,9 @@ export default function App() {
           if (stop) return;
           setStatus(s);
           setOffline(false);
+          // Keep polling until the recipes load, then until Quick similarity has its buckets.
           if (!s.ready && !s.error) setTimeout(tick, 1000);
+          else if (s.ready && s.lsh_available && !s.lsh_ready && !s.similar_stage?.startsWith("Failed")) setTimeout(tick, 3000);
         })
         .catch(() => {
           if (stop) return;
@@ -65,7 +138,7 @@ export default function App() {
   useEffect(() => {
     const q = new URLSearchParams();
     if (items.length) q.set("items", items.join(","));
-    if (tab === "brute") q.set("mode", "standard");
+    if (tab !== "fast") q.set("mode", tab);
     if (top !== 10) q.set("top", String(top));
     const qs = q.toString().replaceAll("%2C", ",");
     history.replaceState(null, "", qs ? `?${qs}` : location.pathname);
@@ -75,16 +148,32 @@ export default function App() {
     if (status?.ready) getJSON<string[][]>("/api/examples").then(setExamples).catch(() => {});
   }, [status?.ready]);
 
-  const onTabKey = (e: React.KeyboardEvent, i: number) => {
-    const next = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : null;
-    if (next === null) return;
-    const j = (next + TABS.length) % TABS.length;
-    setTab(TABS[j].key);
-    tabRefs.current[j]?.focus();
-  };
-
   const ready = status?.ready;
+  const group = groupOf(tab);
+  const TABS = group.tabs;
   const current = TABS.find((t) => t.key === tab)!;
+  const coverAvailable = isCover(tab) && (status?.cover_methods ?? []).includes(tab);
+  // Quick similarity needs Rohan's lsh.py and a minute to fill its buckets after the recipes load.
+  const disabledWhy = (m: Mode): string | null => {
+    if (m !== "lsh" || !status) return null;
+    if (!status.lsh_available) return "Not in the project yet";
+    if (!status.lsh_ready) return status.similar_stage?.startsWith("Failed") ? "Failed to build" : "Getting ready…";
+    return null;
+  };
+  const usable = TABS.filter((t) => !disabledWhy(t.key));
+
+  const onTabKey = (e: React.KeyboardEvent, key: Mode) => {
+    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
+    const i = usable.findIndex((t) => t.key === key);
+    const j = (i + step + usable.length) % usable.length;
+    setTab(usable[j].key);
+    tabRefs.current[TABS.indexOf(usable[j])]?.focus();
+  };
+  const chooseGroup = (g: Group) => {
+    if (g.key === group.key) return;
+    setTab((g.tabs.find((t) => t.key === "fast" || t.key === "greedy") ?? g.tabs[0]).key);
+  };
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -169,53 +258,76 @@ export default function App() {
 
         {ready && (
           <div className="mx-auto max-w-6xl px-5 py-6">
+            <nav aria-label="What to find" className="mb-4 flex flex-wrap gap-x-6 gap-y-2 border-b border-line print:hidden">
+              {GROUPS.map((g) => (
+                <button
+                  key={g.key}
+                  type="button"
+                  aria-current={g.key === group.key ? "page" : undefined}
+                  onClick={() => chooseGroup(g)}
+                  className={`-mb-px border-b-2 px-1 pb-2.5 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf ${
+                    g.key === group.key ? "border-leaf text-leaf-dark" : "border-transparent text-muted hover:text-ink"
+                  }`}
+                >
+                  {g.label}
+                </button>
+              ))}
+            </nav>
             <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-              <div role="tablist" aria-label="Search method" className="inline-flex rounded-xl border border-line bg-white p-1 shadow-sm">
-                {TABS.map((t, i) => (
-                  <button
-                    key={t.key}
-                    ref={(el) => {
-                      tabRefs.current[i] = el;
-                    }}
-                    role="tab"
-                    id={`tab-${t.key}`}
-                    aria-selected={tab === t.key}
-                    aria-controls="search-panel"
-                    tabIndex={tab === t.key ? 0 : -1}
-                    onClick={() => setTab(t.key)}
-                    onKeyDown={(e) => onTabKey(e, i)}
-                    className={`flex items-center gap-2.5 rounded-lg px-4 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf ${
-                      tab === t.key ? "bg-leaf text-white" : "text-ink hover:bg-leaf-tint"
-                    }`}
-                  >
-                    <t.Icon width={18} height={18} />
-                    <span>
-                      <span className="block text-sm font-semibold">{t.label}</span>
-                      <span className={`block text-xs ${tab === t.key ? "text-white/80" : "text-muted"}`}>{t.hint}</span>
-                    </span>
-                  </button>
-                ))}
+              <div role="tablist" aria-label="Search method" className="inline-flex flex-wrap rounded-xl border border-line bg-white p-1 shadow-sm">
+                {TABS.map((t, i) => {
+                  const why = disabledWhy(t.key);
+                  return (
+                    <button
+                      key={t.key}
+                      ref={(el) => {
+                        tabRefs.current[i] = el;
+                      }}
+                      role="tab"
+                      id={`tab-${t.key}`}
+                      aria-selected={tab === t.key}
+                      aria-controls="search-panel"
+                      aria-disabled={why ? true : undefined}
+                      tabIndex={tab === t.key ? 0 : -1}
+                      onClick={() => !why && setTab(t.key)}
+                      onKeyDown={(e) => onTabKey(e, t.key)}
+                      className={`flex items-center gap-2.5 rounded-lg px-4 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf ${
+                        tab === t.key ? "bg-leaf text-white" : why ? "cursor-not-allowed text-muted opacity-60" : "text-ink hover:bg-leaf-tint"
+                      }`}
+                    >
+                      <t.Icon width={18} height={18} />
+                      <span>
+                        <span className="block text-sm font-semibold">{t.label}</span>
+                        <span className={`block text-xs ${tab === t.key ? "text-white/80" : "text-muted"}`}>{why ?? t.hint}</span>
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
-              <TopPicker value={top} onChange={setTop} />
+              {!isCover(tab) && <TopPicker value={top} onChange={setTop} />}
             </div>
             <p className="mt-3 max-w-3xl text-sm text-muted print:hidden">{current.about}</p>
 
             <section role="tabpanel" id="search-panel" aria-labelledby={`tab-${tab}`} className="mt-5">
-              <SearchView
-                key={tab}
-                items={items}
-                method={tab}
-                top={top}
-                timeFor={(m, fridge) => times[`${m}:${fridge}`] ?? null}
-                onTimed={(m, fridge, ms) => setTimes((t) => ({ ...t, [`${m}:${fridge}`]: ms }))}
-              />
+              {isCover(tab) ? (
+                <CoverView key={tab} items={items} method={tab} available={coverAvailable} />
+              ) : (
+                <SearchView
+                  key={tab}
+                  items={items}
+                  method={tab}
+                  top={top}
+                  timeFor={(m, fridge) => times[`${m}:${fridge}`] ?? null}
+                  onTimed={(m, fridge, ms) => setTimes((t) => ({ ...t, [`${m}:${fridge}`]: ms }))}
+                />
+              )}
             </section>
           </div>
         )}
       </main>
 
       <footer className="border-t border-line bg-white print:hidden">
-        <div className="mx-auto max-w-6xl px-5 py-5 text-sm text-muted">Recipes and ratings from Food.com{status?.min_rating ? `, rated ${status.min_rating} stars or higher` : ""}. Results rank recipes by how many of your ingredients they use, then by fewest extra ingredients.</div>
+        <div className="mx-auto max-w-6xl px-5 py-5 text-sm text-muted">Recipes and ratings from Food.com{status?.min_rating ? `, rated ${status.min_rating} stars or higher` : ""}.{group.key === "match" ? " Results rank recipes by how many of your ingredients they use, then by fewest extra ingredients." : group.key === "similar" ? " Results rank recipes by Jaccard similarity to your fridge." : ""}</div>
       </footer>
     </div>
   );

@@ -98,9 +98,10 @@ python experiment_ranked_index.py   # all three exact methods on the benchmark s
 
 ## Demo (Henry)
 
-A customer-facing recipe finder in `demo/` (React) with a Python API in `api/`: Standard search
-runs `top_k_brute`, Fast search runs `RankedIndex`. Setup, star-rating filter and the public
-link for presenting: [demo/README.md](demo/README.md).
+A customer-facing recipe finder in `demo/` (React) with a Python API in `api/` that runs every
+search method on the same recipes: `top_k_brute`, `InvertedIndex` and `RankedIndex` (same top k),
+Jaccard brute force and MinHash + LSH (Rohan), and set cover once `set_cover.py` is in (Sarah).
+Setup, star-rating filter and the public link for presenting: [demo/README.md](demo/README.md).
 
 ## Every search method in one figure (#31)
 

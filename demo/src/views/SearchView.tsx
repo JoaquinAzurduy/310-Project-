@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { fmt, formatMs, useSearch, type Method, type RecipeSummary } from "../api";
+import { fmt, formatMs, useSearch, type Method, type RecipeSummary, type SearchResponse } from "../api";
 import { RecipeDetail } from "../components/RecipeDetail";
 import { BasketIcon, BoltIcon, ClockIcon, Notice, Rating, Spinner } from "../components/ui";
 
@@ -12,6 +12,18 @@ type Props = {
   timeFor: (method: Method, fridge: string) => number | null;
   onTimed: (method: Method, fridge: string, ms: number) => void;
 };
+
+/** The slower method each faster one is compared with, and back. */
+const BASELINE: Partial<Record<Method, Method>> = { index: "brute", fast: "brute", lsh: "jaccard" };
+const FASTEST: Partial<Record<Method, Method>> = { brute: "fast", jaccard: "lsh" };
+const NAMES: Record<Method, string> = {
+  brute: "Standard search",
+  index: "Indexed search",
+  fast: "Fast search",
+  jaccard: "Exact similarity",
+  lsh: "Quick similarity",
+};
+const SIMILARITY: Method[] = ["jaccard", "lsh"];
 
 export function SearchView({ items, method, top, timeFor, onTimed }: Props) {
   const { data, error, loading } = useSearch(items, method, top);
@@ -27,7 +39,7 @@ export function SearchView({ items, method, top, timeFor, onTimed }: Props) {
 
   if (!items.length) return <EmptyState />;
   if (error) return <Notice tone="error">{error}</Notice>;
-  if (!data) return <Spinner label={method === "brute" ? "Checking every recipe…" : "Searching…"} />;
+  if (!data) return <Spinner label={method === "brute" || method === "jaccard" ? "Checking every recipe…" : "Searching…"} />;
 
   const pick = (id: number) => {
     setSelected(id);
@@ -37,7 +49,7 @@ export function SearchView({ items, method, top, timeFor, onTimed }: Props) {
 
   return (
     <div className={`space-y-5 transition-opacity ${loading ? "opacity-60" : ""}`} aria-busy={loading}>
-      <SpeedBanner method={method} ms={data.ms} searched={data.searched} otherMs={timeFor(method === "fast" ? "brute" : "fast", `${top}:${data.fridge.join("|")}`)} />
+      <SpeedBanner data={data} top={top} timeFor={(m) => timeFor(m, `${top}:${data.fridge.join("|")}`)} />
       {data.unknown.length > 0 && (
         <Notice tone="warn">
           We couldn’t find {data.unknown.map((u) => `“${u}”`).join(", ")} in any recipe, so {data.unknown.length === 1 ? "it was" : "they were"} left out.
@@ -51,11 +63,11 @@ export function SearchView({ items, method, top, timeFor, onTimed }: Props) {
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
           <section aria-label="Matching recipes" className="print:hidden">
             <h2 className="mb-3 text-sm font-semibold text-muted">
-              Top {data.results.length} recipes for {data.fridge.join(", ")}
+              {SIMILARITY.includes(method) ? "Closest" : "Top"} {data.results.length} recipes for {data.fridge.join(", ")}
             </h2>
             <ol className="space-y-2">
               {data.results.map((r, i) => (
-                <ResultItem key={r.id} recipe={r} rank={i + 1} active={r.id === selected} onSelect={() => pick(r.id)} />
+                <ResultItem key={r.id} recipe={r} rank={i + 1} active={r.id === selected} onSelect={() => pick(r.id)} showScore={SIMILARITY.includes(method)} />
               ))}
             </ol>
           </section>
@@ -68,7 +80,7 @@ export function SearchView({ items, method, top, timeFor, onTimed }: Props) {
   );
 }
 
-function ResultItem({ recipe, rank, active, onSelect }: { recipe: RecipeSummary; rank: number; active: boolean; onSelect: () => void }) {
+export function ResultItem({ recipe, rank, active, onSelect, showScore = false }: { recipe: RecipeSummary; rank: number; active: boolean; onSelect: () => void; showScore?: boolean }) {
   return (
     <li>
       <button
@@ -102,6 +114,11 @@ function ResultItem({ recipe, rank, active, onSelect }: { recipe: RecipeSummary;
                 <BasketIcon width={14} height={14} />
                 {recipe.missing === 0 ? "Just pantry staples to add" : `Needs ${recipe.missing} more`}
               </span>
+              {showScore && recipe.score !== undefined && (
+                <span className="font-semibold text-leaf-dark" title="Jaccard similarity: shared ingredients ÷ all ingredients in your fridge and the recipe">
+                  {Math.round(recipe.score * 100)}% similar
+                </span>
+              )}
               {recipe.ready_in && (
                 <span className="inline-flex items-center gap-1">
                   <ClockIcon width={14} height={14} />
@@ -116,25 +133,43 @@ function ResultItem({ recipe, rank, active, onSelect }: { recipe: RecipeSummary;
   );
 }
 
-function SpeedBanner({ method, ms, searched, otherMs }: { method: Method; ms: number; searched: number; otherMs: number | null }) {
-  const fast = method === "fast";
-  const ratio = otherMs && ms > 0 ? (fast ? otherMs / ms : ms / otherMs) : null;
+function SpeedBanner({ data, top, timeFor }: { data: SearchResponse; top: number; timeFor: (m: Method) => number | null }) {
+  const { method, ms, searched, candidates } = data;
+  const base = BASELINE[method];
+  const quick = base !== undefined;
+  const baseMs = base ? timeFor(base) : null;
+  const best = FASTEST[method];
+  const bestMs = best ? timeFor(best) : null;
+  const ratio = base && baseMs && ms > 0 ? baseMs / ms : best && bestMs && bestMs > 0 ? ms / bestMs : null;
+  const text: Record<Method, string> = {
+    brute: `Checked all ${fmt(searched)} recipes one by one.`,
+    index: `Scored the ${fmt(candidates ?? 0)} recipes that share an ingredient with your fridge, out of ${fmt(searched)}.`,
+    fast: `Read the ingredient lists, sorted best first, only until it had the top ${top}, out of ${fmt(searched)} recipes.`,
+    jaccard: `Compared your fridge with all ${fmt(searched)} recipes.`,
+    lsh: `Scored only the ${fmt(candidates ?? 0)} recipes whose MinHash signature shares an LSH bucket with your fridge, out of ${fmt(searched)}.`,
+  };
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-white px-4 py-3 text-sm print:hidden">
-      <span className={`inline-flex items-center gap-1.5 font-semibold ${fast ? "text-leaf-dark" : "text-ink"}`}>
-        {fast ? <BoltIcon width={16} height={16} /> : <ClockIcon width={16} height={16} />}
+      <span className={`inline-flex items-center gap-1.5 font-semibold ${quick ? "text-leaf-dark" : "text-ink"}`}>
+        {quick ? <BoltIcon width={16} height={16} /> : <ClockIcon width={16} height={16} />}
         {formatMs(ms)}
       </span>
-      <span className="text-muted">
-        {fast
-          ? `Looked up only the recipes that share your ingredients, out of ${fmt(searched)}.`
-          : `Checked all ${fmt(searched)} recipes one by one.`}
+      <span className="text-muted">{text[method]}</span>
+      <span className="ml-auto flex flex-wrap gap-2">
+        {data.recall && (
+          <span
+            className="rounded-full bg-neutral-100 px-2.5 py-0.5 text-xs font-semibold text-ink"
+            title="Results that score at least as high as the exact search's last result"
+          >
+            Found {data.recall.found} of the exact top {data.recall.of}
+          </span>
+        )}
+        {ratio && ratio >= 1.05 && (
+          <span className="rounded-full bg-leaf-tint px-2.5 py-0.5 text-xs font-semibold text-leaf-dark">
+            {base ? `${fmt(Math.round(ratio))}× faster than ${NAMES[base]}` : `${NAMES[best!]} is ${fmt(Math.round(ratio))}× faster`}
+          </span>
+        )}
       </span>
-      {ratio && ratio >= 1.05 && (
-        <span className="ml-auto rounded-full bg-leaf-tint px-2.5 py-0.5 text-xs font-semibold text-leaf-dark">
-          {fast ? `${fmt(Math.round(ratio))}× faster than Standard search` : `Fast search is ${fmt(Math.round(ratio))}× faster`}
-        </span>
-      )}
     </div>
   );
 }
