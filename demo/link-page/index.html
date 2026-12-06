@@ -22,12 +22,12 @@
 </main>
 <script>
   // The demo runs on a laptop behind a Cloudflare tunnel whose address changes on every start.
-  // demo/start_public.ps1 writes the current address to link.json in this repository, so this
+  // demo/start_public.ps1 writes the current address to link.json on this repository's gh-pages branch, so this
   // page's own address never changes. The GitHub API serves the newest copy (Pages caches ~10 min).
   const msg = document.getElementById("msg"), sub = document.getElementById("sub");
   const host = location.hostname.split(".")[0], repo = location.pathname.split("/")[1];
   const sources = [
-    `https://api.github.com/repos/${host}/${repo}/contents/link.json?ref=main`,
+    `https://api.github.com/repos/${host}/${repo}/contents/link.json?ref=gh-pages`,
     `link.json?t=${Date.now()}`,
   ];
 

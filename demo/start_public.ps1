@@ -6,11 +6,12 @@
 # 3. opens a free Cloudflare quick tunnel and copies the public link to the clipboard.
 # The link works while this window stays open; it changes every time you run this.
 #
-# Permanent link: put the https address of a GitHub repository with Pages turned on in
-# demo\tools\pages-repo.txt (or pass -PagesRepo). The script then pushes the new tunnel
-# address to that repository, so https://<owner>.github.io/<repo>/ always forwards to the
+# Permanent link: put the https address of the GitHub repository in demo\tools\pages-repo.txt
+# (or pass -PagesRepo). The script then pushes the new tunnel address to that repository's
+# gh-pages branch (only the forwarding page and link.json live there, so main stays clean).
+# With Pages serving that branch, https://<owner>.github.io/<repo>/ always forwards to the
 # running demo, and shows "offline" after you close it.
-param([int]$Port = 8000, [string]$PagesRepo = "")
+param([int]$Port = 8000, [string]$PagesRepo = "", [string]$PagesBranch = "gh-pages")
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 
@@ -49,14 +50,21 @@ function Publish-Link([string]$Url, [bool]$Live) {
     $dir = Join-Path $PSScriptRoot "tools\pages"
     try {
         $ErrorActionPreference = "Continue"
-        if (-not (Test-Path (Join-Path $dir ".git"))) { git clone -q $PagesRepo $dir 2>&1 | Out-Null }
-        git -C $dir pull -q --ff-only 2>&1 | Out-Null
+        if (-not (Test-Path (Join-Path $dir ".git"))) {
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            git -C $dir init -q 2>&1 | Out-Null
+            git -C $dir remote add origin $PagesRepo 2>&1 | Out-Null
+        }
+        # Start from the branch on GitHub; the very first time it doesn't exist yet.
+        git -C $dir fetch -q origin $PagesBranch 2>&1 | Out-Null
+        if ($LASTEXITCODE -eq 0) { git -C $dir checkout -q -f -B $PagesBranch FETCH_HEAD 2>&1 | Out-Null }
+        else { git -C $dir checkout -q --orphan $PagesBranch 2>&1 | Out-Null }
         Copy-Item -Force (Join-Path $PSScriptRoot "link-page\index.html") (Join-Path $dir "index.html")
         $info = [ordered]@{ url = $Url; live = $Live; updated = (Get-Date).ToUniversalTime().ToString("o") }
         [IO.File]::WriteAllText((Join-Path $dir "link.json"), ($info | ConvertTo-Json))
         git -C $dir add index.html link.json 2>&1 | Out-Null
         git -C $dir commit -q -m ($(if ($Live) { "Demo online: $Url" } else { "Demo offline" })) 2>&1 | Out-Null
-        git -C $dir push -q 2>&1 | Out-Null
+        git -C $dir push -q origin "HEAD:$PagesBranch" 2>&1 | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "git push failed" }
         $owner, $name = ($PagesRepo -replace '\.git$', '').Split('/')[-2..-1]
         Write-Host "  Permanent link updated: https://$($owner.ToLower()).github.io/$name/" -ForegroundColor Green
