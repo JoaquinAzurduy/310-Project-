@@ -84,6 +84,25 @@ while the laptop and that window stay open, and it **changes every run**, so upd
 link right before presenting. Google Slides can't embed a live site: link a picture or button
 on the slide to the URL (select it, Ctrl+K, paste). Clicking it in present mode opens a browser tab.
 
+### Permanent link (no slide edits before presenting)
+
+The slides link to **https://joaquinazurduy.github.io/310-Project-/**, which never changes. It is a
+small page (`demo/link-page/index.html`) on this repo's `gh-pages` branch that forwards to whatever
+tunnel is running, or says "The live demo is offline right now" when none is.
+
+To make it work on your laptop, save the repo address once:
+
+```
+New-Item -ItemType Directory -Force demo\tools | Out-Null
+"https://github.com/JoaquinAzurduy/310-Project-.git" | Set-Content demo\tools\pages-repo.txt
+```
+
+Then each `start_public.ps1` run commits the new tunnel address to `link.json` on `gh-pages` and
+pushes it (you need push access to the repo), and marks it offline when you press Enter to close.
+Only `index.html` and `link.json` live on `gh-pages`; `main` gets no commits from this. If the push
+fails, the script carries on and the trycloudflare link still works. Pages must be turned on once by
+the repo owner: Settings → Pages → Deploy from a branch → `gh-pages`, `/ (root)`.
+
 ## Notes
 
 - `api/demo_data.py` loads and cleans the recipes, `ranked_index.py` is the fast index,
