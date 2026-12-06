@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>What's in My Fridge? – live demo</title>
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #EDF5EE;
+           font: 18px/1.5 Calibri, "Segoe UI", system-ui, sans-serif; color: #212121; }
+    main { max-width: 34rem; padding: 2rem; text-align: center; }
+    h1 { color: #1B5E20; font-size: 1.8rem; margin: 0 0 .5rem; }
+    p { margin: .5rem 0; }
+    a { color: #2E7D32; font-weight: 600; }
+    .muted { color: #616161; font-size: .9rem; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>What's in My Fridge?</h1>
+  <p id="msg">Opening the live demo…</p>
+  <p class="muted" id="sub"></p>
+</main>
+<script>
+  // The demo runs on a laptop behind a Cloudflare tunnel whose address changes on every start.
+  // demo/start_public.ps1 writes the current address to link.json on this repository's gh-pages branch, so this
+  // page's own address never changes. The GitHub API serves the newest copy (Pages caches ~10 min).
+  const msg = document.getElementById("msg"), sub = document.getElementById("sub");
+  const host = location.hostname.split(".")[0], repo = location.pathname.split("/")[1];
+  const sources = [
+    `https://api.github.com/repos/${host}/${repo}/contents/link.json?ref=gh-pages`,
+    `link.json?t=${Date.now()}`,
+  ];
+
+  async function current() {
+    for (const url of sources) {
+      try {
+        const r = await fetch(url, { cache: "no-store",
+          headers: url.startsWith("https://api.github.com") ? { Accept: "application/vnd.github.raw+json" } : {} });
+        if (r.ok) return await r.json();
+      } catch (e) { /* try the next source */ }
+    }
+    return null;
+  }
+
+  current().then(info => {
+    if (info && info.live && /^https:\/\/[a-z0-9-]+\.trycloudflare\.com\/?$/.test(info.url)) {
+      location.replace(info.url);
+      sub.innerHTML = `If nothing happens, <a href="${info.url}">open the demo</a>.`;
+    } else {
+      msg.textContent = "The live demo is offline right now.";
+      sub.textContent = info && info.updated
+        ? `It was last online ${new Date(info.updated).toLocaleString()}. It runs while a team member has it started.`
+        : "It runs while a team member has it started.";
+    }
+  });
+</script>
+</body>
+</html>

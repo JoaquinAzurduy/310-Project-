@@ -1,0 +1,39 @@
+@import "tailwindcss";
+
+/* Same palette as the presentation deck */
+@theme {
+  --color-leaf: #2e7d32;
+  --color-leaf-dark: #1b5e20;
+  --color-leaf-light: #a5d6a7;
+  --color-leaf-tint: #edf5ee;
+  --color-tomato: #d84315;
+  --color-tomato-light: #ff8a65;
+  --color-tomato-tint: #fbe9e7;
+  --color-char: #263238;
+  --color-ink: #212121;
+  --color-muted: #616161;
+  --color-line: #e0e0e0;
+  --color-star: #e8a317;
+  --font-sans: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+}
+
+html {
+  color: var(--color-ink);
+  background: #fafafa;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@media print {
+  html {
+    background: white;
+  }
+}
