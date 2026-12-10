@@ -1,0 +1,20 @@
+{
+  "python.testing.pytestEnabled": true,
+  "python.testing.unittestEnabled": false,
+  "python.testing.cwd": "${workspaceFolder}",
+  "python.analysis.extraPaths": [
+    "${workspaceFolder}"
+  ],
+  "files.exclude": {
+    "**/__pycache__": true,
+    "**/.pytest_cache": true,
+    "demo/node_modules": true
+  },
+  "search.exclude": {
+    "*.csv": true,
+    "demo/dist": true
+  },
+  "files.watcherExclude": {
+    "*.csv": true
+  }
+}

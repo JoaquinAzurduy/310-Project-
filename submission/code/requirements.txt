@@ -1,0 +1,6 @@
+# Tested with Python 3.14 on Windows 11. Python 3.10+ should work.
+numpy>=2.0          # MinHash signatures and LSH tables
+matplotlib>=3.8     # ../experiments/plot_results.py (timing plots only)
+pytest>=8.0         # tests/
+fastapi>=0.110      # demo/server.py (demo only)
+uvicorn>=0.29       # runs the demo API
