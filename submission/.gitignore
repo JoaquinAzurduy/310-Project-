@@ -1,0 +1,4 @@
+# The unzipped data file (300 MB) is over GitHub's 100 MB limit, so only the zip
+# (code/recipes_rated_3_5.csv.zip, about 79 MB) is committed. Unzip it into code/
+# before running anything (see code/README.md).
+code/recipes_rated_3_5.csv
