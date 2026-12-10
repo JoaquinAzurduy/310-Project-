@@ -30,6 +30,10 @@ ingredients, rating, review count, servings). The column `ingredients_clean` hol
 algorithms search: normalized ("Large Eggs" → egg), with pantry staples (salt, oil, flour, sugar, ...)
 removed.
 
+If you only have `recipes_rated_3_5.csv.zip` (as in our GitHub repo, where the 300 MB file is too big
+to store unzipped), unzip it into this folder first. PowerShell, from `code/`:
+`Expand-Archive recipes_rated_3_5.csv.zip -DestinationPath .`
+
 It was made from two Kaggle datasets: recipes from "Food.com Recipes and Interactions" (Majumder et
 al., 2019) and star ratings from "Food.com - Recipes and Reviews" (CC0), joined on the recipe id.
 Recipes rated under 3.5 stars or not rated at all were left out.
