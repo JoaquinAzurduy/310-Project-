@@ -8,7 +8,6 @@ import numpy as np
 import pytest
 
 from fridge import LSHIndex, Recipe, brute_force_top_k, jaccard, load_recipes
-from fridge.common import recall_at_k
 from fridge.data import DATA_FILE, Normalizer
 from fridge.lsh import MinHasher
 
@@ -106,14 +105,6 @@ def test_lsh_edge_cases():
     with pytest.raises(ValueError):
         LSHIndex(KITCHEN, num_hashes=100, bands=42)                # bands must divide the hashes
 
-
-def test_recall_at_k_handles_ties():
-    exact = [(1, 0.375), (2, 0.375), (3, 0.333)]
-    assert recall_at_k(exact, exact) == 1.0
-    assert recall_at_k(exact, [(1, 0.375), (2, 0.375), (9, 0.333)]) == 1.0          # other recipe, same score
-    assert recall_at_k(exact, [(3, 0.333), (8, 0.333), (9, 0.333)]) == pytest.approx(1 / 3)  # 3 ties, 1 slot
-    assert recall_at_k(exact, [(1, 0.375), (7, 0.2)]) == pytest.approx(1 / 3)      # below 3rd never counts
-    assert recall_at_k(exact, []) == 0.0
 
 
 # ---- Data ------------------------------------------------------------------------------

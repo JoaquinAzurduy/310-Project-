@@ -55,8 +55,8 @@ python find_recipes.py spinach "feta cheese" egg --method lsh -k 5
 Options: `--method both|brute|lsh`, `-k`, `--bands` and `--hashes` (LSH settings, default
 42 bands × 3 rows = 126 hash functions).
 
-**Tests** (11 tests: hand-worked answers, edge cases, an independent reference, brute force vs LSH,
-tie-aware recall, and the data file):
+**Tests** (10 tests: hand-worked answers, edge cases, an independent reference, brute force vs LSH,
+and the data file):
 
 ```
 python -m pytest -q
@@ -72,19 +72,35 @@ Open http://localhost:8000. The built page is in `demo/dist`. To rebuild it afte
 (needs Node.js 20+): `cd demo`, `npm install`, `npm run build`. `npm run dev` serves the page at
 http://localhost:5173 with hot reload and forwards `/api` to port 8000.
 
+## Timing scripts
+
+The timing scripts produce every number and plot in the report and slides. They sit in the
+`experiments/` folder next to `submission/` (not inside `code/`), and they import the algorithms
+from `code/fridge/`. Run them from the folder that holds `submission/` and `experiments/`:
+
+```
+python experiments/run_timing.py      # about 10 minutes; writes results/timing.csv
+python experiments/plot_results.py    # writes the 3 plots and results/summary.md
+```
+
+| Script | What it does |
+|---|---|
+| `experiments/run_timing.py` | Times brute force and LSH on n = 5,000 to 215,240 recipes, with the same 20 three-item fridges at every size, k = 10; each search is run 5 times and the median kept; also times the LSH build and counts candidates |
+| `experiments/plot_results.py` | Reads `results/timing.csv` and draws `query_time.png`, `query_time_loglog.png` (with the log-log slopes) and `build_time.png`, and writes `results/summary.md` |
+| `experiments/common.py` | Shared setup: the seed (310), the sizes, the fridges, and the timer (median of runs, garbage collection paused) |
+
+Results from our run are in `results/` (next to `experiments/`).
+
 ## Files
 
 ```
 recipes_rated_3_5.csv  the data
 fridge/                the algorithms
   data.py              loads the data; normalizes fridge items the same way
-  common.py            Jaccard similarity, top-k heap, recall@k
+  common.py            Jaccard similarity, top-k heap
   brute_force.py       Algorithm 1
   lsh.py               Algorithms 2-4: MinHasher, LSHIndex (build + query), candidate probability
 find_recipes.py        command-line program
 tests/                 pytest tests
 demo/                  demo: server.py (FastAPI) and the page (React + Vite + Tailwind; dist = built page)
 ```
-
-The timing experiments and their results are outside this folder, in `../experiments/` and
-`../results/`.

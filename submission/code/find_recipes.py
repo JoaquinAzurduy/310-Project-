@@ -13,7 +13,6 @@ import sys
 import time
 
 from fridge import LSHIndex, brute_force_top_k, load_recipes
-from fridge.common import recall_at_k
 from fridge.lsh import BANDS, NUM_HASHES
 
 
@@ -47,7 +46,6 @@ def main():
     fridge = norm.fridge(args.items)
     print(f"Your fridge: {', '.join(sorted(fridge)) or '(nothing searchable; pantry staples are ignored)'}")
 
-    exact = None
     if args.method in ("both", "brute"):
         t = time.perf_counter()
         exact = brute_force_top_k(fridge, recipes, args.k)
@@ -63,10 +61,6 @@ def main():
         extra = (f"  (index built once in {build:.1f} s: {index.bands} bands x {index.rows} rows; "
                  f"re-scored {cands:,} candidates instead of {index.indexed:,} recipes)")
         show("MinHash + LSH", approx, recipes, fridge, ms, extra)
-        if exact:
-            found = round(recall_at_k(exact, approx) * len(exact))
-            print(f"\nLSH found {found} of brute force's top {len(exact)} "
-                  "(a different recipe with the same score as brute force's last one also counts).")
 
 
 if __name__ == "__main__":

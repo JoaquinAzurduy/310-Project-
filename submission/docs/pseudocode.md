@@ -88,7 +88,7 @@ LSHQuery(F, T_1..T_b, k)
 - **Candidate probability.** A recipe with similarity s becomes a candidate with probability
   1 − (1 − s^r)^b (the S-curve).
 - **Correctness.** Every returned score is exact, but a good recipe can be missed if it is never a
-  candidate. That is the price of the speedup, and recall@k measures it.
+  candidate. That is the price of the speedup.
 
 ---
 
