@@ -1,0 +1,9 @@
+{'n': 5000, 'brute_ms': 1.274, 'brute_ms_sd': 0.203, 'lsh_ms': 0.1916, 'lsh_ms_sd': 0.0211, 'speedup': 6.7, 'lsh_build_s': 0.061, 'candidates': 19.4, 'recall_at_10': 0.505}
+{'n': 10000, 'brute_ms': 2.979, 'brute_ms_sd': 0.474, 'lsh_ms': 0.2042, 'lsh_ms_sd': 0.0292, 'speedup': 14.6, 'lsh_build_s': 0.115, 'candidates': 38, 'recall_at_10': 0.605}
+{'n': 25000, 'brute_ms': 10.209, 'brute_ms_sd': 1.002, 'lsh_ms': 0.2595, 'lsh_ms_sd': 0.0901, 'speedup': 39.3, 'lsh_build_s': 0.298, 'candidates': 94.7, 'recall_at_10': 0.735}
+{'n': 50000, 'brute_ms': 20.641, 'brute_ms_sd': 2.122, 'lsh_ms': 0.4342, 'lsh_ms_sd': 0.3108, 'speedup': 47.5, 'lsh_build_s': 1.613, 'candidates': 192.6, 'recall_at_10': 0.82}
+{'n': 100000, 'brute_ms': 32.893, 'brute_ms_sd': 3.781, 'lsh_ms': 0.5509, 'lsh_ms_sd': 0.4444, 'speedup': 59.7, 'lsh_build_s': 1.589, 'candidates': 387.4, 'recall_at_10': 0.905}
+{'n': 150000, 'brute_ms': 46.917, 'brute_ms_sd': 5.462, 'lsh_ms': 0.5566, 'lsh_ms_sd': 0.3992, 'speedup': 84.3, 'lsh_build_s': 2.013, 'candidates': 579, 'recall_at_10': 0.935}
+{'n': 200000, 'brute_ms': 61.974, 'brute_ms_sd': 7.171, 'lsh_ms': 0.6787, 'lsh_ms_sd': 0.5387, 'speedup': 91.3, 'lsh_build_s': 2.415, 'candidates': 771.3, 'recall_at_10': 0.94}
+{'n': 215240, 'brute_ms': 66.672, 'brute_ms_sd': 7.311, 'lsh_ms': 0.8142, 'lsh_ms_sd': 0.7725, 'speedup': 81.9, 'lsh_build_s': 2.583, 'candidates': 830.6, 'recall_at_10': 0.94}
+wrote C:\Users\hmbof\git\310-project\submission\results\timing.csv
