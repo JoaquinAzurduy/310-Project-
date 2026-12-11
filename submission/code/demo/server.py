@@ -1,7 +1,7 @@
 """Demo API: the two algorithms behind a small web page.
 
   brute  - fridge.brute_force_top_k (Algorithm 1): checks every recipe
-  lsh    - fridge.LSHIndex (Algorithms 2-4): MinHash + LSH, re-scores only candidates
+  lsh    - fridge.LSHIndex (Algorithms 2-3): MinHash + LSH, re-scores only candidates
 
 Both search recipes_rated_3_5.csv (only recipes rated 3.5 stars or higher). Run from code/:
     python -m uvicorn demo.server:app --port 8000

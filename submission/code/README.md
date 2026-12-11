@@ -8,10 +8,10 @@ There are two solutions, each with a different design strategy, and the project 
 | | Algorithm | Strategy | Code |
 |---|---|---|---|
 | 1 | Brute force top-k | Brute force (exhaustive search) | `fridge/brute_force.py` |
-| 2–4 | MinHash signatures + LSH banding | Space-and-time tradeoff (hashing, preprocessing) | `fridge/lsh.py` |
+| 2–3 | MinHash signatures + LSH banding | Space-and-time tradeoff (hashing, preprocessing) | `fridge/lsh.py` |
 
 Both score recipes the same way (`fridge/common.py: jaccard`). The code's `# line N` comments refer
-to the pseudocode in the report (Algorithms 1–4).
+to the pseudocode in the report (Algorithms 1–3).
 
 ## Setup
 
@@ -99,7 +99,7 @@ fridge/                the algorithms
   data.py              loads the data; normalizes fridge items the same way
   common.py            Jaccard similarity, top-k heap
   brute_force.py       Algorithm 1
-  lsh.py               Algorithms 2-4: MinHasher, LSHIndex (build + query), candidate probability
+  lsh.py               Algorithms 2-3: MinHasher, LSHIndex (build + query), candidate probability
 find_recipes.py        command-line program
 tests/                 pytest tests
 demo/                  demo: server.py (FastAPI) and the page (React + Vite + Tailwind; dist = built page)

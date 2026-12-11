@@ -1,11 +1,11 @@
-"""Algorithms 2-4: MinHash signatures and LSH banding.
+"""Algorithms 2-3: MinHash signatures and LSH banding.
 
 Strategy: space-and-time tradeoff (hashing). BuildLSH spends time and memory once to
 put every recipe into b hash tables. LSHQuery then scores
 only the recipes that share a bucket with the fridge in at least one band, instead
-of every recipe. Pseudocode: the report, Algorithms 2-4.
+of every recipe. Pseudocode: the report, Algorithms 2-3 and the Signature formula.
 
-Signatures are computed with numpy for speed, but they are exactly Algorithm 2:
+Signatures are computed with numpy for speed, but they are exactly the Signature formula:
 sig[j] = min over the recipe's ingredients of h_j(x). Each band table T_t is stored
 as the recipe ids sorted by their band key, so recipes in the same bucket
 sit next to each other and a bucket is found with a binary search.
@@ -47,8 +47,8 @@ class MinHasher:
         return (full >> np.uint64(32)).astype(np.uint32)
 
     def signature(self, items):
-        """Algorithm 2 for one set: sig[j] = min over x in items of h_j(x)."""
-        return self.hash_matrix(sorted(items)).min(axis=0)       # lines 1-3
+        """Signature for one set: sig[j] = min over x in items of h_j(x)."""
+        return self.hash_matrix(sorted(items)).min(axis=0)
 
 
 def band_keys(signatures, bands, rows):
@@ -70,7 +70,7 @@ def band_keys(signatures, bands, rows):
 
 
 class LSHIndex:
-    """BuildLSH (Algorithm 3) in the constructor, LSHQuery (Algorithm 4) in top_k()."""
+    """BuildLSH (Algorithm 2) in the constructor, LSHQuery (Algorithm 3) in top_k()."""
 
     def __init__(self, recipes, num_hashes=NUM_HASHES, bands=BANDS, seed=SEED, chunk=20_000):
         if num_hashes % bands:

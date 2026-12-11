@@ -6,7 +6,7 @@ Examples (run from code/):
 
 Both algorithms run by default, so you can compare their answers and times:
   brute  - Algorithm 1: checks every recipe (exact)
-  lsh    - Algorithms 2-4: MinHash + LSH, scores only candidate recipes (approximate set, exact scores)
+  lsh    - Algorithms 2-3: MinHash + LSH, scores only candidate recipes (approximate set, exact scores)
 """
 import argparse
 import sys
