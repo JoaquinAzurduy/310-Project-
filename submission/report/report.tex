@@ -48,8 +48,8 @@
 % ─── Our additions ─────────────────────────────────────────────
 % No "end for" lines, so pseudocode line numbers match the slides.
 \algtext*{EndFor}
-\newcommand{\heap}{\mathcal{H}}   % the top-k heap
-\newcommand{\cand}{\mathcal{C}}   % LSH candidate set
+\newcommand{\heap}{\mathit{heap}}   % the top-k heap
+\newcommand{\cand}{\mathit{cand}}   % LSH candidate set
 % Bold [brackets] are placeholders the team must fill in before submitting.
 
 % ───────────────────────────────────────────────────────────────
@@ -72,17 +72,12 @@
 % ─── Abstract ──────────────────────────────────────────────────
 \begin{abstract}
 \noindent
-A recipe search that starts from the ingredients in your fridge has to compare the
-fridge with every recipe in the collection, so the obvious algorithm, brute force,
-gets slower with every recipe added. We speed it up with MinHash and
-locality-sensitive hashing (LSH), which builds hash tables once and then scores only
-the few recipes likely to match, with exact scores. On 215,240 Food.com recipes,
-brute force takes 66.7~ms per search and LSH 0.81~ms: \textbf{82 times faster}, or
-about 1,230 searches per second on one core instead of 15. The speedup grows with
-the collection, from 7$\times$ at 5,000 recipes to 82--91$\times$ from 150,000 up,
-because brute force grows linearly (log-log slope 1.03) while LSH grows much more
-slowly (slope 0.38). The price is a one-time 2.58~s build that pays for itself after
-about 39 searches, about 145~MB of memory, and the chance of missing a match.
+Finding recipes for the ingredients in your fridge by brute force means comparing the
+fridge with every recipe, so the search slows down as recipes are added. MinHash with
+locality-sensitive hashing (LSH) builds hash tables once and then scores only the few
+recipes likely to match. On 215,240 Food.com recipes, brute force takes 66.7~ms per
+search and LSH 0.81~ms, \textbf{82 times faster}, and the speedup grows with the
+collection, from 7$\times$ at 5,000 recipes. The price is a one-time 2.58~s build.
 \end{abstract}
 
 \vspace{0.5em}
@@ -91,48 +86,27 @@ about 39 searches, about 145~MB of memory, and the chance of missing a match.
 \section{Motivation}
 % ═══════════════════════════════════════════════════════════════
 
-Food waste is large and much of it happens at home: the U.S.\ Department of
-Agriculture estimates that 30--40\% of the U.S.\ food supply is wasted, about 133
-billion pounds worth \$161.6 billion in its 2010 estimate~\cite{usda}. One cause is
-leftovers that nobody knows how to use. \textbf{[A short personal story from a team
-member: a specific night, a specific fridge, and what happened to the food.]}
-Recipe sites are organized by dish, not by what you already have. A search that
-takes the items in your fridge and returns recipes that use them turns that problem
-into one query.
-
-That query has to be fast. Nielsen's response-time limits~\cite{nielsen} say a
-system feels instant under 0.1~s and keeps the user's flow of thought under 1~s.
-The obvious algorithm, brute force, compares the fridge with every recipe, so its
-time grows with the collection. On our 215,240 Food.com
-recipes~\cite{majumder2019, foodcom} it costs about 0.31~$\mu$s per recipe, or
-66.7~ms per search. That fits in 0.1~s for one user, but with almost no room to
-spare: a collection of about 320,000 recipes would use the whole 0.1~s budget, one
-processor core answers only 15 searches per second, and search-as-you-type sends a
-new search with every ingredient typed. This project is about \emph{speeding up}
-that search: how much faster MinHash with LSH answers, why, and how the speedup
-changes as the collection grows.
+The U.S.\ Department of Agriculture estimates that 30--40\% of the U.S.\ food supply
+is wasted, about 133 billion pounds worth \$161.6 billion~\cite{usda}, much of it at
+home as leftovers nobody knows how to use. A search that takes the ingredients in a
+fridge and returns recipes that use them helps, but only if it feels instant, which
+Nielsen puts at under 0.1~s~\cite{nielsen}. The obvious algorithm, brute force,
+compares the fridge with every recipe: on 215,240 Food.com
+recipes~\cite{majumder2019, foodcom} it takes 66.7~ms per search, and about 320,000
+recipes would use up the whole 0.1~s. This project speeds that search up with MinHash
+and LSH and measures how the speedup grows with the number of recipes.
 
 % ═══════════════════════════════════════════════════════════════
 \section{Problem Description}
 % ═══════════════════════════════════════════════════════════════
 
-A user types the ingredients they have, for example \emph{egg}, \emph{milk} and
-\emph{cheese}, and gets back the ten recipes that match them best. A recipe matches
-well if it uses many of the fridge items and needs few others, so recipes are ranked
-by Jaccard similarity: shared ingredients divided by all distinct ingredients of
-the two. With the fridge $\{\text{egg}, \text{milk}, \text{cheese}\}$, an omelet of
-exactly those three scores $3/3 = 1$, a quiche with egg, milk, cheese, crust and ham
-scores $3/5 = 0.6$, and a salad of lettuce and tomato scores 0 and is never
-returned.
-
-The problem we solve is to answer each such search \emph{as fast as possible}, and
-to keep it fast as the collection grows. We are allowed to prepare the collection
-once in advance (build an index) if that makes every later search faster, as long
-as the scores returned are exact. Brute force is the baseline: it is always
-correct, so every speedup is measured against it. We assume that ingredient names
-are normalized the same way on both sides, that quantities and pantry staples
-(salt, oil, flour, \dots) are ignored, and that the collection fits in memory and
-does not change between searches, which holds for a recipe app.
+A user enters the ingredients they have and gets back the ten recipes that match
+them best, ranked by Jaccard similarity: shared ingredients divided by all distinct
+ingredients of the two. For the fridge $\{\text{egg}, \text{milk}, \text{cheese}\}$,
+a quiche of egg, milk, cheese, crust and ham scores $3/5 = 0.6$. The problem is to
+answer each search as fast as possible as the number of recipes $n$ grows. The
+recipes may be preprocessed once, but every score returned must be exact. Brute
+force is the baseline that every speedup is measured against.
 
 % ═══════════════════════════════════════════════════════════════
 \section{Formal Problem Definition}
@@ -140,191 +114,176 @@ does not change between searches, which holds for a recipe app.
 
 \begin{description}[leftmargin=2em, style=nextline]
     \item[\textbf{Input:}]
-        A fridge $F$, a set of $f = |F|$ ingredient names (usually $f = 3$); a
-        collection $R$ of $n$ recipes, where recipe $i$ has a unique id and an
-        ingredient set $I_i$ of size $m_i \ge 1$; and a positive integer $k$.
-
+        A fridge $F$ of $f = |F|$ ingredients; recipes $1, \dots, n$, where recipe
+        $i$ has ingredient set $I_i$ of size $m_i$; and an integer $k \ge 1$.
     \item[\textbf{Output:}]
-        A list of at most $k$ recipes from $M = \{\, i : |F \cap I_i| \ge 1 \,\}$,
-        best first, each with its exact score
-        \[
-            s_i = J(F, I_i) = \frac{|F \cap I_i|}{|F \cup I_i|}
-                = \frac{c_i}{f + m_i - c_i},
-            \quad \text{where } c_i = |F \cap I_i|.
-        \]
-        The exact answer is the $k$ recipes of $M$ with the highest $s_i$, ties
-        broken by the smaller id.
-
+        The $k$ recipes with the highest score
+        $s_i = J(F, I_i) = \dfrac{|F \cap I_i|}{|F \cup I_i|} = \dfrac{c_i}{f + m_i - c_i}$,
+        where $c_i = |F \cap I_i| \ge 1$, best first, ties broken by the smaller id.
     \item[\textbf{Objective:}]
-        Minimize the time per search $T(n)$. An algorithm may spend a one-time
-        preprocessing time $P(n)$ and extra memory. For an algorithm $A$ we measure
-        its \emph{speedup} over brute force and its \emph{break-even point}, the
-        number of searches after which its preprocessing has paid off:
-        \[
-            S_A(n) = \frac{T_{\text{brute}}(n)}{T_A(n)},
-            \qquad
-            q^*_A(n) = \frac{P_A(n)}{T_{\text{brute}}(n) - T_A(n)} .
-        \]
+        Minimize the time per search $T(n)$, allowing a one-time preprocessing time
+        $P(n)$. We measure the speedup $S(n) = T_{\text{brute}}(n) / T_{\text{LSH}}(n)$
+        and the break-even point $q^* = P(n) / (T_{\text{brute}}(n) - T_{\text{LSH}}(n))$,
+        the number of searches after which preprocessing pays off.
 \end{description}
 
-Since $f$ and $k$ are small constants ($f = 3$, $k = 10$ in our experiments), the
-input size is $n$.
+\noindent Table~\ref{tab:symbols} lists every symbol used in the algorithms and their
+analysis. Only the number of recipes $n$ grows. LSH uses 126 hash functions split
+into 42 bands of 3 rows, constants chosen once, so the algorithms and costs below
+write them as numbers.
+
+\begin{table}[H]
+\centering
+\caption{Symbols used in the algorithms and their analysis, with the values in our
+experiments.}
+\label{tab:symbols}
+\begin{tabular}{lp{8.6cm}l}
+\toprule
+\textbf{Symbol} & \textbf{Meaning} & \textbf{Value} \\
+\midrule
+$n$ & number of recipes, the input size & 5,000 to 215,240 \\
+$f = |F|$ & number of ingredients in the fridge & 3 \\
+$k$ & number of recipes returned & 10 \\
+$I_i$, $m_i$ & ingredient set of recipe $i$, and its size $|I_i|$ & \\
+$\bar m$ & average recipe size & 7.0 \\
+$c$, $J$ & fridge items recipe $i$ uses, and its Jaccard score & \\
+$\heap$ & min-heap of the $k$ best $(J, i)$ pairs, worst pair on top & \\
+$\mathit{sig}$ & a MinHash signature: 126 numbers & \\
+$T_t$, $\mathit{key}_t$ & sorted table of band $t$, and each recipe's key in it & \\
+$\cand$, $|\cand|$ & candidate recipes of one search, and how many there are & 831 at full size \\
+$s$ & a recipe's Jaccard similarity to the fridge & \\
+$\bar p$ & average chance that a recipe becomes a candidate & 0.0039 \\
+$C(n)$ & number of basic operations brute force performs & \\
+$T(n)$, $P(n)$ & time per search, and one-time preprocessing time & \\
+$S(n)$, $q^*$ & speedup over brute force, and break-even number of searches & \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 % ═══════════════════════════════════════════════════════════════
 \section{Solution Approaches}
 % ═══════════════════════════════════════════════════════════════
 
-We compare a baseline with a faster method that uses a different design
-strategy~\cite{levitin2012}. Brute force (exhaustive search) scores every recipe.
-MinHash with LSH (a space-and-time trade-off) spends time and memory once so that
-each search scores only a few likely matches. Both use the same scoring and the same
-top-$k$ heap, so the only difference between them is how many recipes they score.
+We compare two design strategies~\cite{levitin2012}: brute force (exhaustive
+search) and MinHash with LSH (a space-and-time trade-off). Both use the same score
+and the same top-$k$ min-heap $\heap$; they differ only in how many recipes they
+score.
 
 \subsection{Baseline: Brute Force}
-
-\noindent\textbf{Idea.} Score every recipe and keep the $k$ best seen so far in a
-min-heap $\heap$ of size $k$, with the worst kept recipe on top.
 
 \begin{algorithm}[H]
 \caption{\textsc{BruteForceTopK}$(F, R, k)$}
 \label{alg:brute}
 \begin{algorithmic}[1]
 \Require Fridge $F$, recipes $R = (I_1, \dots, I_n)$, integer $k$
-\Ensure The $k$ best recipes of $M$ with their scores, best first
-\State $\heap \gets$ empty min-heap of $(\mathit{score}, \mathit{id})$ pairs, worst pair on top
+\Ensure The $k$ best recipes with their scores, best first
+\State $\heap \gets$ empty min-heap
 \For{$i \gets 1$ \textbf{to} $n$}
   \State $c \gets 0$
   \For{\textbf{each} $x$ \textbf{in} $F$}
-    \State \textbf{if} $x \in I_i$ \textbf{then} $c \gets c + 1$ \Comment{basic operation}
+    \State \textbf{if} $x \in I_i$ \textbf{then} $c \gets c + 1$
   \EndFor
-  \State \textbf{if} $c = 0$ \textbf{then continue}
+  \State \textbf{if} $c = 0$ \textbf{then} skip
   \State $J \gets c / (f + m_i - c)$
   \State \textbf{if} $|\heap| < k$ \textbf{then} push $(J, i)$ onto $\heap$
-  \State \textbf{else if} $(J, i)$ is better than the top of $\heap$ \textbf{then} replace the top
+  \State \textbf{else if} $(J, i)$ beats the top \textbf{then} replace it
 \EndFor
-\State \Return the pairs in $\heap$, best first
+\State \Return $\heap$, best first
 \end{algorithmic}
 \end{algorithm}
 
-\noindent\textbf{Complexity:} Time $\Theta(n)$ per search in every case; Space
-$\Theta(k)$; no preprocessing. The basic operation, the set lookup on line 5, runs
-$f$ times for each of the $n$ recipes with no early exit:
-$C(n) = \sum_{i=1}^{n} \sum_{x \in F} 1 = nf \in \Theta(n)$. With at most one
-$O(\log k)$ heap step per recipe, $T_{\text{brute}}(n) \in \Theta(n(f + \log k)) =
-\Theta(n)$. This linear growth is what we want to beat: for $n = 215{,}240$ and
-$f = 3$, every search does 645,720 lookups.
+\noindent A pair $(J, i)$ beats the top of $\heap$ if its score is higher, or equal
+with a smaller id. The basic operation, the hash-set lookup on line 5 of
+Algorithm~\ref{alg:brute}, runs once for each of the $f$ fridge items (line 4) and
+each of the $n$ recipes (line 2), in every case: $C(n) = nf$. Lines 8--9 add at most
+one heap step per recipe, which costs $O(\log k)$ because the heap never holds more
+than $k$ pairs. So $T_{\text{brute}}(n) = \Theta(n(f + \log k)) = \Theta(n)$, since
+$f$ and $k$ are small constants. The heap takes $\Theta(k)$ space, and there is no
+preprocessing.
 
 \subsection{Speeding Up: MinHash and Locality-Sensitive Hashing}
 
-\noindent\textbf{Idea.} Brute force spends almost all of its time on recipes that
-are poor matches. LSH~\cite{indyk1998, leskovec2020} puts the recipes into hash
-tables once, so that recipes similar to the fridge tend to land in the same bucket
-as the fridge; a search then scores only those \emph{candidates}, exactly.
-
-\noindent\textbf{Key steps.}
-\begin{enumerate}
-  \item \emph{MinHash signatures.} For a random hash function $h$, two sets have the
-        same smallest hash value with probability equal to their Jaccard
-        similarity~\cite{broder1997}: $\Pr[\min h(A) = \min h(B)] = J(A, B)$. A
-        signature is a set's minimum under each of $H$ hash functions
-        (Algorithm~\ref{alg:signature}); we use multiply-shift hash
-        functions~\cite{dietzfelbinger1997}.
-  \item \emph{Build, once.} The $H$ signature values are split into $b$ bands of $r$
-        rows ($H = br$), and each band of each recipe goes into a sorted table for
-        that band (Algorithm~\ref{alg:build}).
-  \item \emph{Search.} A recipe is a candidate if at least one of its bands equals
-        the fridge's. Only candidates are scored, with the same exact score and heap
-        as brute force (Algorithm~\ref{alg:query}).
-\end{enumerate}
-A recipe with similarity $s$ matches one band with probability $s^r$, so it becomes
-a candidate with probability $1 - (1 - s^r)^b$. With $H = 126$, $b = 42$, $r = 3$, a
-recipe with $s = 0.4$ is a candidate 94\% of the time and one with $s = 0.1$ only
-4\% of the time, so most poor matches are never scored.
+\noindent For 126 fixed random hash functions, the MinHash signature of a set $S$ is
+\[
+  \textsc{Signature}(S) = \bigl(\min_{x \in S} h_1(x), \dots, \min_{x \in S} h_{126}(x)\bigr);
+\]
+two sets agree in each position with probability equal to their Jaccard
+similarity~\cite{broder1997}. LSH~\cite{indyk1998, leskovec2020} splits the signature
+into 42 bands of 3 rows and stores each band of each recipe in a sorted table,
+once (Algorithm~\ref{alg:build}). A search scores only the \emph{candidates}, the
+recipes that share at least one band with the fridge, with exact scores
+(Algorithm~\ref{alg:query}). A recipe of similarity $s$ is a candidate with
+probability $1 - (1 - s^3)^{42}$, which is 94\% at
+$s = 0.4$ but only 4\% at $s = 0.1$, so most poor matches are never scored.
 
 \begin{algorithm}[H]
-\caption{\textsc{Signature}$(S, h_1, \dots, h_H)$}
-\label{alg:signature}
-\begin{algorithmic}[1]
-\Require A set $S$ of ingredient names, hash functions $h_1, \dots, h_H$
-\Ensure The MinHash signature of $S$ ($H$ numbers)
-\For{$j \gets 1$ \textbf{to} $H$}
-  \State $\mathit{sig}[j] \gets \min_{x \in S} h_j(x)$
-\EndFor
-\State \Return $\mathit{sig}$
-\end{algorithmic}
-\end{algorithm}
-
-\begin{algorithm}[H]
-\caption{\textsc{BuildLSH}$(R, H, b, r)$ \quad (run once)}
+\caption{\textsc{BuildLSH}$(R)$ \quad (run once)}
 \label{alg:build}
 \begin{algorithmic}[1]
-\Require Recipes $R = (I_1, \dots, I_n)$, $b$ bands of $r$ rows, $H = br$
-\Ensure One sorted table per band
+\Require Recipes $R = (I_1, \dots, I_n)$
+\Ensure 42 sorted tables, one per band
 \For{$i \gets 1$ \textbf{to} $n$}
   \State $\mathit{sig}_i \gets{}$ \Call{Signature}{$I_i$}
 \EndFor
-\For{$t \gets 1$ \textbf{to} $b$}
+\For{$t \gets 1$ \textbf{to} 42}
   \For{$i \gets 1$ \textbf{to} $n$}
-    \State $\mathit{key}_t(i) \gets$ hash of band $t$ of $\mathit{sig}_i$
+    \State $\mathit{key}_t[i] \gets \mathit{hash}(\text{band } t \text{ of } \mathit{sig}_i)$
   \EndFor
-  \State $T_t \gets$ recipe ids sorted by $\mathit{key}_t$ \Comment{equal keys form one bucket}
+  \State $T_t \gets$ recipe ids sorted by $\mathit{key}_t$
 \EndFor
-\State \Return $T_1, \dots, T_b$
+\State \Return $T_1, \dots, T_{42}$
 \end{algorithmic}
 \end{algorithm}
 
 \begin{algorithm}[H]
-\caption{\textsc{LSHQuery}$(F, T_1, \dots, T_b, k)$}
+\caption{\textsc{LSHQuery}$(F, T_1, \dots, T_{42}, k)$}
 \label{alg:query}
 \begin{algorithmic}[1]
-\Require Fridge $F$, tables $T_1, \dots, T_b$, integer $k$
+\Require Fridge $F$, tables $T_1, \dots, T_{42}$, integer $k$
 \Ensure The $k$ best candidates with exact scores, best first
-\State $\mathit{sig}_F \gets{}$ \Call{Signature}{$F$}
+\State $\mathit{sig} \gets{}$ \Call{Signature}{$F$}
 \State $\cand \gets \emptyset$
-\For{$t \gets 1$ \textbf{to} $b$}
-  \State $\cand \gets \cand \cup{}$(bucket of $T_t$ with key $\mathit{key}_t(\mathit{sig}_F)$) \Comment{binary search}
+\For{$t \gets 1$ \textbf{to} 42}
+  \State $\cand \gets \cand \cup \mathit{bucket}(T_t, \mathit{sig})$
 \EndFor
 \State $\heap \gets$ empty min-heap
 \For{\textbf{each} $i$ \textbf{in} $\cand$}
   \State $c \gets |F \cap I_i|$
-  \State $J \gets c / (f + m_i - c)$ \Comment{exact score}
-  \State keep $(J, i)$ in $\heap$ if it is among the $k$ best
+  \State $J \gets c / (f + m_i - c)$
+  \State keep $(J, i)$ if among the $k$ best
 \EndFor
-\State \Return the pairs in $\heap$, best first
+\State \Return $\heap$, best first
 \end{algorithmic}
 \end{algorithm}
 
-\noindent\textbf{Complexity:} Preprocessing $P(n) = \Theta(Hn\bar m + bn\log n)$,
-where $\bar m$ is the average recipe size (hash every ingredient $H$ times, sort $b$
-tables); search $T_{\text{LSH}} = \Theta(Hf + b\log n + |\cand|(f + \log k))$;
-space $\Theta(bn)$, about 145~MB here. The search hashes the fridge ($Hf$), does $b$
-binary searches ($b\log n$) and scores the $|\cand|$ candidates. In the best case
-$|\cand| = 0$; in the worst case every recipe is a candidate and the search is
-$\Theta(n)$, no faster than brute force. On average each recipe is a candidate with
-a small probability $\bar p$, so $\mathbb{E}[|\cand|] = \bar p\, n$.
+\noindent In Algorithm~\ref{alg:query}, $\mathit{bucket}(T_t, \mathit{sig})$ is the run of
+recipes in $T_t$ whose key equals the hash of band $t$ of $\mathit{sig}$, found by
+binary search, and line 9 is the same heap step as lines 8--9 of
+Algorithm~\ref{alg:brute}.
 
-\noindent\textbf{Correctness.} Every score LSH returns is exact, and if every
-matching recipe is a candidate, LSH returns exactly the brute-force answer. A good
-match that never shares a bucket with the fridge is missed: that is the price of
-the speedup.
+\noindent\textbf{Preprocessing} (Algorithm~\ref{alg:build}, run once) has two parts.
+Lines 1--2 compute $n$ signatures; each hashes recipe $i$'s $m_i$ ingredients with all
+126 functions, for $\sum_i 126\, m_i = 126\, n\bar m$ hash evaluations. Lines 3--6
+build 42 tables, each by sorting the $n$ recipe ids by their key, for $42\, n\log n$.
+So $P(n) = \Theta(126\, n\bar m + 42\, n\log n) = \Theta(n\log n)$, and the tables
+take $\Theta(42\, n) = \Theta(n)$ space: 42 tables of $n$ ids, about 145~MB here.
 
-\subsection{Where the Speedup Comes From}
-\label{sec:where}
-
-Dividing the two cost functions predicts the speedup:
+\noindent\textbf{A search} (Algorithm~\ref{alg:query}) hashes the $f$ fridge items with
+the 126 functions (line 1, $126f$), does one binary search of $\log n$ steps in each
+of the 42 tables (lines 3--4, $42\log n$), and scores each of the $|\cand|$ candidates
+exactly as brute force does, with $f$ lookups and one $O(\log k)$ heap step (lines
+6--9): $T_{\text{LSH}} = \Theta(126f + 42\log n + |\cand|(f + \log k))$. If each recipe
+is a candidate with a small average probability $\bar p$, then
+$\mathbb{E}[|\cand|] = \bar p\, n$ and, dividing brute force's $nf$ lookups by LSH's
+work,
 \[
-  S(n) = \frac{T_{\text{brute}}(n)}{T_{\text{LSH}}(n)}
-  \approx \frac{n f}{Hf + b\log_2 n + \bar p\, n f}
-  \;\xrightarrow{\;n \to \infty\;}\; \frac{1}{\bar p}.
+  S(n) \approx \frac{n f}{126f + 42\log_2 n + \bar p\, n f}
+  \;\xrightarrow{\;n \to \infty\;}\; \frac{1}{\bar p},
 \]
-Two things follow. First, the speedup should \emph{grow with $n$}: for small
-collections the fixed part $Hf + b\log_2 n$ dominates LSH's time, so brute force,
-which has no fixed part, is barely slower. Second, it should \emph{level off} at
-$1/\bar p$, the ratio of recipes scored, because both searches are linear in the
-end. For $n = 215{,}240$, brute force does $nf = 645{,}720$ lookups, while LSH does
-$Hf = 378$ hash evaluations, about $b\log_2 n \approx 745$ comparisons, and about
-$831 \times 3 = 2{,}493$ lookups for its 831 candidates: about 180 times less work.
-For $n = 5{,}000$ the same count gives only about 16 times less work.
+so the speedup should grow with $n$, as the fixed part matters less, and level off
+at $1/\bar p$. In the worst case every recipe is a candidate and the search is
+$\Theta(n)$. Scores are always exact, but a good match that never shares a band
+with the fridge is missed.
 
 % ═══════════════════════════════════════════════════════════════
 \section{Implementation \& Simulations}
@@ -332,39 +291,26 @@ For $n = 5{,}000$ the same count gives only about 16 times less work.
 
 \subsection{Implementation}
 
-Both algorithms are written in Python~3 straight from the pseudocode. Recipe
-ingredients are Python \texttt{frozenset}s, so line 5 of Algorithm~\ref{alg:brute}
-is a hash-set lookup, and the top-$k$ heap is \texttt{heapq}. For LSH, numpy
-computes all signatures at once, and each table is a sorted array searched with
-binary search (\texttt{np.searchsorted}). To make sure the speedup compares like with
-like, ten \texttt{pytest} tests check both algorithms: brute force against an
-8-recipe example worked out by hand, edge cases, and an independent sort-everything
-version; LSH for exact scores, and for returning exactly brute force's answer when
-every recipe is a candidate. All pass. Experiments ran on \textbf{[CPU, RAM,
-operating system, Python and numpy versions]}, single-threaded.
+Both algorithms are written in Python~3 from the pseudocode: ingredient sets are
+\texttt{frozenset}s and the heap is \texttt{heapq}; LSH computes signatures with
+numpy and searches each sorted table with binary search. Ten \texttt{pytest} tests
+check both algorithms against answers worked out by hand, and check that LSH returns
+exactly brute force's answer when every recipe is a candidate. Experiments ran
+single-threaded on \textbf{[CPU, RAM, operating system, Python version]}.
 
 \subsection{Dataset and Setup}
 
-We use real data: recipes and ingredient lists from the Food.com dataset of
-Majumder et al.~\cite{majumder2019, foodcom} (231,637 recipes) and star ratings from
-a second Food.com dataset~\cite{irkaal}, joined on the recipe id. Ingredient names
-are normalized (lowercase, no quantities or preparation words, plurals merged),
-pantry staples are removed, and we keep recipes rated 3.5 stars or higher: 215,240
-recipes with 7.0 ingredients on average.
-
-To see how the speedup changes with $n$, the recipe ids are shuffled once (seed
-310) and the collection of size $n$ is the first $n$ of them, for $n = 5{,}000$,
-10,000, 25,000, 50,000, 100,000, 150,000, 200,000 and 215,240. Twenty fridges of 3
-ingredients are drawn once, and both algorithms answer the same 20 fridges at every
-size with $k = 10$. Each search is run 5 times and the median kept; we report the
-mean and standard deviation over the 20 fridges. The LSH build is timed separately.
+We use the Food.com recipes of Majumder et al.~\cite{majumder2019, foodcom} with
+ratings from~\cite{irkaal}, keeping recipes rated 3.5 stars or higher: 215,240
+recipes with 7.0 ingredients on average after normalizing names and removing pantry
+staples. Both algorithms are timed on the first $n$ of the shuffled recipes for
+eight sizes from 5,000 to 215,240, with the same 20 random 3-ingredient fridges and
+$k = 10$ at every size; each search is the median of 5 runs.
 
 \subsection{Results}
 
-Figure~\ref{fig:time} shows the time per search of both algorithms as the collection
-grows. Brute force climbs steadily, to 66.7~ms on all 215,240 recipes, because it
-scores every recipe on every search. LSH stays under 1~ms at every size, because it
-scores only the few recipes that share a bucket with the fridge.
+Figure~\ref{fig:time} shows the time per search of both algorithms as the number of
+recipes grows.
 
 \begin{figure}[H]
     \centering
@@ -373,18 +319,6 @@ scores only the few recipes that share a bucket with the fridge.
     fridges at every size. The shaded area is the time LSH saves.}
     \label{fig:time}
 \end{figure}
-
-Table~\ref{tab:timing} gives the numbers behind the graph. Each row is one
-collection size; the speedup is brute force's time divided by LSH's. Brute force's
-time grows in proportion to $n$, about 0.31~$\mu$s per recipe (a log-log slope of
-1.03), as the $\Theta(n)$ analysis predicts. LSH's time barely moves: from 5,000 to
-10,000 recipes it stays at 0.2~ms even though the recipes it scores double, because
-at that size its fixed cost (hashing the fridge and 42 binary searches) dominates.
-As a result the speedup grows with $n$, from 7$\times$ at 5,000 recipes to 82--91$\times$
-from 150,000 up, as predicted in Section~\ref{sec:where}. LSH scores about 0.39\% of
-the recipes at every size, so the speedup cannot pass about 260$\times$; it stays
-below that because LSH also pays a fixed cost per search and more work per recipe
-it scores.
 
 \begin{table}[H]
 \centering
@@ -408,47 +342,32 @@ $n$ & \textbf{Brute force (ms)} & \textbf{LSH (ms)} & \textbf{Speedup} &
 \end{tabular}
 \end{table}
 
-\noindent\textbf{The trade-off.} LSH's speed is not free (Table~\ref{tab:compare}).
-It must first build its hash tables, which took 2.58~s on all recipes, and keep them
-in about 145~MB of memory; brute force needs neither. Each search saves
-$66.7 - 0.81 \approx 65.9$~ms, so the build pays for itself after
-$q^* = 2.58~\text{s} / 65.9~\text{ms} \approx 39$ searches. LSH can also miss a good
-match that never shares a bucket with the fridge, while brute force is always exact.
-For a few searches, brute force is the simpler choice; for an app that answers many
-searches, LSH is clearly faster.
+Table~\ref{tab:timing} gives the numbers behind the graph. Brute force's time grows
+in proportion to $n$, about 0.31~$\mu$s per recipe, as the $\Theta(n)$ analysis
+predicts. LSH stays under 1~ms: it scores only about 0.39\% of the recipes, and at
+small $n$ its fixed cost (hashing the fridge and 42 binary searches) dominates, so
+its time barely moves from 5,000 to 10,000 recipes. As predicted, the speedup grows
+with $n$, from 7$\times$ at 5,000 recipes to 82--91$\times$ from 150,000 up, and
+stays below the $1/\bar p \approx 260\times$ ceiling because each search still pays
+the fixed cost.
 
-\begin{table}[H]
-\centering
-\caption{The trade-off at $n = 215{,}240$: what LSH gains and what it pays.}
-\label{tab:compare}
-\begin{tabular}{p{3.4cm}p{4.2cm}p{6.6cm}}
-\toprule
- & \textbf{Brute force} & \textbf{MinHash + LSH} \\
-\midrule
-Time per search & 66.7~ms & 0.81~ms (82$\times$ faster) \\
-Searches per second & 15 & about 1,230 \\
-Setup before searching & None & 2.58~s build; pays off after about 39 searches \\
-Extra memory & None & About 145~MB \\
-Answer & Always exact & Exact scores, but may miss a match \\
-\bottomrule
-\end{tabular}
-\end{table}
+\noindent\textbf{The trade-off.} LSH's speed is not free. It must first build its
+tables, 2.58~s on all recipes, and keep them in about 145~MB of memory; brute force
+needs neither. Each search saves $66.7 - 0.81 \approx 65.9$~ms, so the build pays for
+itself after $q^* = 2.58~\text{s} / 65.9~\text{ms} \approx 39$ searches. LSH can
+also miss a good match, while brute force is always exact. For a few searches brute
+force is the simpler choice; for an app that answers many searches, LSH is far
+faster.
 
 % ═══════════════════════════════════════════════════════════════
 \section{Conclusion}
 % ═══════════════════════════════════════════════════════════════
 
-Brute force answers a fridge search exactly, but its time grows linearly with the
-collection: 66.7~ms on 215,240 recipes, or 15 searches per second. MinHash with LSH
-speeds the same search up 82 times, to 0.81~ms or about 1,230 searches per second,
-by scoring only about 0.4\% of the recipes. The speedup grows with the collection,
-from 7$\times$ at 5,000 recipes to 82--91$\times$ from 150,000 up, and is bounded by
-the ratio of recipes scored, about 260$\times$. It costs a 2.58~s build that pays for
-itself after about 39 searches, 145~MB of memory, and the chance of missing a match.
-For an app that answers many searches on a large collection, LSH is the better
-choice. Next we would close the gap to the 260$\times$ ceiling by cutting LSH's
-per-candidate overhead, and count basic operations directly instead of timing.
-\textbf{[One or two sentences on what the team learned.]}
+Brute force answers a fridge search exactly, but its time grows linearly: 66.7~ms
+on 215,240 recipes. MinHash with LSH answers the same search in 0.81~ms, 82 times
+faster, by scoring only about 0.4\% of the recipes, and the speedup grows with the
+collection. It costs a 2.58~s build, 145~MB of memory and the chance of missing a
+match. \textbf{[One or two sentences on what the team learned.]}
 
 % ═══════════════════════════════════════════════════════════════
 \begin{thebibliography}{99}
@@ -503,11 +422,6 @@ A.~Z. Broder,
 ``On the Resemblance and Containment of Documents,''
 \textit{Proc. Compression and Complexity of SEQUENCES 1997},
 IEEE, pp.~21--29, 1997.
-
-\bibitem{dietzfelbinger1997}
-M.~Dietzfelbinger, T.~Hagerup, J.~Katajainen, and M.~Penttonen,
-``A Reliable Randomized Algorithm for the Closest-Pair Problem,''
-\textit{Journal of Algorithms}, vol.~25, no.~1, pp.~19--51, 1997.
 
 \end{thebibliography}
 
